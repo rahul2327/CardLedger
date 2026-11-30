@@ -8,6 +8,7 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
@@ -111,11 +112,14 @@ private val DarkColorScheme = darkColorScheme(
 
 val LocalCardLedgerColors = staticCompositionLocalOf { DarkExtraColors }
 
+val LocalHideBalances = compositionLocalOf { false }
+
 val MonoFontFamily: FontFamily = FontFamily.Monospace
 
 @Composable
 fun CardLedgerTheme(
     themeMode: ThemeMode,
+    hideBalances: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     val systemDark = isSystemInDarkTheme()
@@ -127,7 +131,10 @@ fun CardLedgerTheme(
     val scheme = if (useDark) DarkColorScheme else LightColorScheme
     val extras = if (useDark) DarkExtraColors else LightExtraColors
 
-    CompositionLocalProvider(LocalCardLedgerColors provides extras) {
+    CompositionLocalProvider(
+        LocalCardLedgerColors provides extras,
+        LocalHideBalances provides hideBalances,
+    ) {
         MaterialTheme(
             colorScheme = scheme,
             typography = Typography(),

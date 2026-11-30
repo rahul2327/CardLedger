@@ -136,6 +136,7 @@ data class CreditCard(
     val limit: Double?,
     val billingDay: Int,
     val dueDay: Int,
+    val dueDateOverride: String? = null,
     val colorToken: CardColorToken,
     val createdAt: String,
 )
@@ -237,6 +238,7 @@ data class CardInput(
     val limit: Double?,
     val billingDay: Int,
     val dueDay: Int,
+    val dueDateOverride: String? = null,
     val colorToken: CardColorToken,
 )
 

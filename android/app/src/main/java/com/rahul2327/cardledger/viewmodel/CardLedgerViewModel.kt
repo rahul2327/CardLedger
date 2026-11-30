@@ -183,6 +183,7 @@ class CardLedgerViewModel(application: Application) : AndroidViewModel(applicati
             limit = input.limit?.let { FinanceEngine.roundMoney(it) },
             billingDay = input.billingDay,
             dueDay = input.dueDay,
+            dueDateOverride = input.dueDateOverride?.trim()?.takeIf { FinanceEngine.isValidCalendarDate(it) },
             colorToken = input.colorToken,
             createdAt = existing?.createdAt ?: nowIso,
         )

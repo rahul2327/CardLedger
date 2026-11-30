@@ -38,6 +38,11 @@ object FinanceEngine {
         "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
     )
 
+    private val FULL_MONTHS = listOf(
+        "January", "February", "March", "April", "May", "June",
+        "July", "August", "September", "October", "November", "December",
+    )
+
     private val WEEKDAYS = listOf(
         "Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday",
     )
@@ -225,17 +230,30 @@ object FinanceEngine {
         val latestStatementDueDate: String,
     )
 
-    fun previewCardSchedule(billingDay: Int, dueDay: Int, today: String = getTodayDateString()): CardSchedulePreview {
+    fun computeDueDayFromOffset(billingDay: Int, offsetDays: Int, today: String = getTodayDateString()): Int {
+        val p = parseDateParts(today)
+        val stmtDate = clampDayToMonth(p.year, p.month, billingDay.coerceIn(1, 31))
+        val targetDate = addDaysToDateString(stmtDate, offsetDays)
+        return parseDateParts(targetDate).day
+    }
+
+    fun previewCardSchedule(
+        billingDay: Int,
+        dueDay: Int,
+        today: String = getTodayDateString(),
+        dueDateOverride: String? = null,
+    ): CardSchedulePreview {
         val openCycle = getCurrentOpenCycleWindow(today, billingDay, dueDay)
         val p = parseDateParts(openCycle.statementDate)
         val (ly, lm) = shiftYearMonth(p.year, p.month, -1)
         val latestCycle = buildCycleWindow(ly, lm, billingDay, dueDay)
+        val validOverride = dueDateOverride?.takeIf { isValidCalendarDate(it) }
         return CardSchedulePreview(
             currentCycleStart = openCycle.cycleStart,
             nextStatementDate = openCycle.statementDate,
-            nextStatementDueDate = openCycle.dueDate,
+            nextStatementDueDate = validOverride ?: openCycle.dueDate,
             latestStatementDate = latestCycle.statementDate,
-            latestStatementDueDate = latestCycle.dueDate,
+            latestStatementDueDate = validOverride ?: latestCycle.dueDate,
         )
     }
 
@@ -362,7 +380,9 @@ object FinanceEngine {
             )
         }
 
-        val currentCycle = allStatements.firstOrNull { it.cycleKey == openCycleWin.cycleKey }
+        val validDueOverride = card.dueDateOverride?.takeIf { isValidCalendarDate(it) }
+
+        val rawCurrentCycle = allStatements.firstOrNull { it.cycleKey == openCycleWin.cycleKey }
             ?: BillingStatement(
                 cycleKey = openCycleWin.cycleKey,
                 cardId = card.id,
@@ -377,7 +397,7 @@ object FinanceEngine {
                 transactionCount = 0,
             )
 
-        val generatedStatements = allStatements
+        val rawGeneratedStatements = allStatements
             .filter {
                 it.isGenerated && (
                     it.billedAmount > 0.0 ||
@@ -386,6 +406,40 @@ object FinanceEngine {
                     )
             }
             .sortedByDescending { it.statementDate }
+
+        // If user set an exact bill due date on the card, apply it to the most recent unpaid generated statement,
+        // or to the current open cycle when all generated statements are settled.
+        val targetUnpaidKey = if (validDueOverride != null) {
+            rawGeneratedStatements.firstOrNull { it.remainingAmount > 0.0 }?.cycleKey
+        } else {
+            null
+        }
+
+        val generatedStatements = if (validDueOverride != null && targetUnpaidKey != null) {
+            rawGeneratedStatements.map { stmt ->
+                if (stmt.cycleKey == targetUnpaidKey) {
+                    val updatedStatus = determineStatementStatus(
+                        billedAmount = stmt.billedAmount,
+                        paidAmount = stmt.paidAmount,
+                        remainingAmount = stmt.remainingAmount,
+                        dueDate = validDueOverride,
+                        isGenerated = stmt.isGenerated,
+                        today = today,
+                    )
+                    stmt.copy(dueDate = validDueOverride, status = updatedStatus)
+                } else {
+                    stmt
+                }
+            }
+        } else {
+            rawGeneratedStatements
+        }
+
+        val currentCycle = if (validDueOverride != null && targetUnpaidKey == null) {
+            rawCurrentCycle.copy(dueDate = validDueOverride)
+        } else {
+            rawCurrentCycle
+        }
 
         val latestStatement = generatedStatements.firstOrNull { it.cycleKey == latestWin.cycleKey }
             ?: generatedStatements.getOrNull(0)
@@ -632,6 +686,14 @@ object FinanceEngine {
         val dayOfWeek = WEEKDAYS.getOrElse(cal.get(Calendar.DAY_OF_WEEK) - 1) { "" }
         val monthName = SHORT_MONTHS.getOrElse(p.month - 1) { "" }
         return "$dayOfWeek, ${p.day} $monthName"
+    }
+
+    fun formatMonthYearHeader(monthKey: String): String {
+        val parts = monthKey.split("-")
+        val year = parts.getOrNull(0)?.toIntOrNull() ?: return monthKey
+        val month = parts.getOrNull(1)?.toIntOrNull() ?: return monthKey
+        val monthName = FULL_MONTHS.getOrElse(month - 1) { return monthKey }
+        return "$monthName $year"
     }
 
     fun formatOrdinalDay(day: Int): String {

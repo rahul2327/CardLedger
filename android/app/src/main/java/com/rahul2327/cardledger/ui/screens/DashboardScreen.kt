@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -29,6 +30,8 @@ import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.CreditCard
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.Event
+import androidx.compose.material.icons.rounded.Payments
 import androidx.compose.material.icons.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material3.Button
@@ -38,6 +41,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -45,6 +49,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -60,6 +65,8 @@ import com.rahul2327.cardledger.model.TransactionType
 import com.rahul2327.cardledger.ui.components.LedgerCard
 import com.rahul2327.cardledger.ui.components.SpendingChartsSection
 import com.rahul2327.cardledger.ui.components.TransactionRowItem
+import com.rahul2327.cardledger.ui.components.moneyText
+import com.rahul2327.cardledger.ui.components.openCalendarBillReminder
 import com.rahul2327.cardledger.ui.theme.LocalCardLedgerColors
 import com.rahul2327.cardledger.ui.theme.MonoFontFamily
 import com.rahul2327.cardledger.ui.theme.accentColor
@@ -83,6 +90,7 @@ fun DashboardScreen(
     onDeleteTransaction: (Transaction) -> Unit,
     onLoadSampleData: () -> Unit,
 ) {
+    val context = LocalContext.current
     val extras = LocalCardLedgerColors.current
     val cs = MaterialTheme.colorScheme
     val currency = settings.currency
@@ -136,7 +144,7 @@ fun DashboardScreen(
                 }
                 Spacer(modifier = Modifier.height(12.dp))
                 Text(
-                    text = FinanceEngine.formatMoney(summary.bankBalance, currency),
+                    text = moneyText(summary.bankBalance, currency),
                     fontSize = 26.sp,
                     fontWeight = FontWeight.SemiBold,
                     fontFamily = MonoFontFamily,
@@ -161,7 +169,7 @@ fun DashboardScreen(
                                     modifier = Modifier.weight(1f),
                                 )
                                 Text(
-                                    text = FinanceEngine.formatMoney(acc.balance, currency),
+                                    text = moneyText(acc.balance, currency),
                                     fontSize = 12.sp,
                                     fontFamily = MonoFontFamily,
                                     fontWeight = FontWeight.Medium,
@@ -216,7 +224,7 @@ fun DashboardScreen(
                 }
                 Spacer(modifier = Modifier.height(10.dp))
                 Text(
-                    text = FinanceEngine.formatMoney(summary.totalCCOutstanding, currency),
+                    text = moneyText(summary.totalCCOutstanding, currency),
                     fontSize = 26.sp,
                     fontWeight = FontWeight.SemiBold,
                     fontFamily = MonoFontFamily,
@@ -224,7 +232,7 @@ fun DashboardScreen(
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = "${FinanceEngine.formatMoney(summary.upcomingCCBills, currency)} billed · ${FinanceEngine.formatMoney(summary.currentUnbilledTotal, currency)} unbilled",
+                    text = "${moneyText(summary.upcomingCCBills, currency)} billed · ${moneyText(summary.currentUnbilledTotal, currency)} unbilled",
                     fontSize = 12.sp,
                     color = cs.onSurfaceVariant,
                 )
@@ -241,7 +249,7 @@ fun DashboardScreen(
                             modifier = Modifier.size(13.dp),
                         )
                         Text(
-                            text = "${FinanceEngine.formatMoney(summary.totalCashback, currency)} cashback earned",
+                            text = "${moneyText(summary.totalCashback, currency)} cashback earned",
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Medium,
                             color = extras.success,
@@ -274,7 +282,7 @@ fun DashboardScreen(
                 }
                 Spacer(modifier = Modifier.height(10.dp))
                 Text(
-                    text = FinanceEngine.formatMoney(summary.upcomingCCBills, currency),
+                    text = moneyText(summary.upcomingCCBills, currency),
                     fontSize = 26.sp,
                     fontWeight = FontWeight.SemiBold,
                     fontFamily = MonoFontFamily,
@@ -320,7 +328,7 @@ fun DashboardScreen(
                 }
                 Spacer(modifier = Modifier.height(10.dp))
                 Text(
-                    text = FinanceEngine.formatMoney(summary.balanceAfterCCPayments, currency),
+                    text = moneyText(summary.balanceAfterCCPayments, currency),
                     fontSize = 26.sp,
                     fontWeight = FontWeight.SemiBold,
                     fontFamily = MonoFontFamily,
@@ -345,6 +353,59 @@ fun DashboardScreen(
                         fontSize = 12.sp,
                         color = contentColor.copy(alpha = 0.85f),
                     )
+                }
+            }
+        }
+
+        // 5. 1-Tap Quick Actions Strip
+        if (summary.cardSummaries.isNotEmpty() || settings.bankAccounts.isNotEmpty()) {
+            item {
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    contentPadding = PaddingValues(vertical = 2.dp),
+                ) {
+                    if (summary.cardSummaries.isNotEmpty()) {
+                        item {
+                            QuickActionPill(
+                                label = "Card Spend",
+                                icon = Icons.Rounded.CreditCard,
+                                onClick = {
+                                    onOpenTransactionModal(TransactionModalPreset(type = TransactionType.SPEND))
+                                },
+                            )
+                        }
+                    }
+                    if (settings.bankAccounts.isNotEmpty()) {
+                        item {
+                            QuickActionPill(
+                                label = "Bank / UPI",
+                                icon = Icons.Rounded.AccountBalance,
+                                onClick = {
+                                    onOpenTransactionModal(TransactionModalPreset(type = TransactionType.BANK_SPEND))
+                                },
+                            )
+                        }
+                    }
+                    if (summary.cardSummaries.isNotEmpty()) {
+                        item {
+                            QuickActionPill(
+                                label = "Pay Bill",
+                                icon = Icons.Rounded.Payments,
+                                onClick = {
+                                    onOpenTransactionModal(TransactionModalPreset(type = TransactionType.PAYMENT))
+                                },
+                            )
+                        }
+                        item {
+                            QuickActionPill(
+                                label = "Cashback",
+                                icon = Icons.Rounded.AutoAwesome,
+                                onClick = {
+                                    onOpenTransactionModal(TransactionModalPreset(type = TransactionType.CASHBACK))
+                                },
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -526,13 +587,16 @@ fun DashboardScreen(
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                     )
+                                    val dueLabel = cardSummary.card.dueDateOverride
+                                        ?.let { "Due ${FinanceEngine.formatDayMonth(it)}" }
+                                        ?: "Due ${FinanceEngine.formatOrdinalDay(cardSummary.card.dueDay)}"
+                                    val upcomingBillFormatted = if (cardSummary.upcomingBillAmount > 0.0) {
+                                        " · Bill ${moneyText(cardSummary.upcomingBillAmount, currency)}"
+                                    } else {
+                                        ""
+                                    }
                                     Text(
-                                        text = buildString {
-                                            append("Bills ${FinanceEngine.formatOrdinalDay(cardSummary.card.billingDay)} · Due ${FinanceEngine.formatOrdinalDay(cardSummary.card.dueDay)}")
-                                            if (cardSummary.upcomingBillAmount > 0.0) {
-                                                append(" · Bill ${FinanceEngine.formatMoney(cardSummary.upcomingBillAmount, currency)}")
-                                            }
-                                        },
+                                        text = "Bills ${FinanceEngine.formatOrdinalDay(cardSummary.card.billingDay)} · $dueLabel$upcomingBillFormatted",
                                         fontSize = 12.sp,
                                         color = cs.onSurfaceVariant,
                                         maxLines = 1,
@@ -542,7 +606,7 @@ fun DashboardScreen(
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Column(horizontalAlignment = Alignment.End) {
                                     Text(
-                                        text = FinanceEngine.formatMoney(cardSummary.currentOutstanding, currency),
+                                        text = moneyText(cardSummary.currentOutstanding, currency),
                                         fontSize = 15.sp,
                                         fontWeight = FontWeight.SemiBold,
                                         fontFamily = MonoFontFamily,
@@ -550,10 +614,10 @@ fun DashboardScreen(
                                     )
                                     Text(
                                         text = if (cardSummary.remainingLimit != null) {
-                                            if (isOverLimit) "Over by ${FinanceEngine.formatMoney(abs(cardSummary.remainingLimit), currency)}"
-                                            else "Avail ${FinanceEngine.formatMoney(cardSummary.remainingLimit, currency, compact = true)}"
+                                            if (isOverLimit) "Over by ${moneyText(abs(cardSummary.remainingLimit), currency)}"
+                                            else "Avail ${moneyText(cardSummary.remainingLimit, currency, compact = true)}"
                                         } else {
-                                            "Unbilled ${FinanceEngine.formatMoney(cardSummary.currentUnbilledAmount, currency)}"
+                                            "Unbilled ${moneyText(cardSummary.currentUnbilledAmount, currency)}"
                                         },
                                         fontSize = 11.sp,
                                         color = if (isOverLimit) cs.error else cs.onSurfaceVariant,
@@ -732,7 +796,7 @@ fun DashboardScreen(
                                     }
                                     Column(horizontalAlignment = Alignment.End) {
                                         Text(
-                                            text = FinanceEngine.formatMoney(item.statement.remainingAmount, currency),
+                                            text = moneyText(item.statement.remainingAmount, currency),
                                             fontSize = 15.sp,
                                             fontWeight = FontWeight.SemiBold,
                                             fontFamily = MonoFontFamily,
@@ -762,37 +826,65 @@ fun DashboardScreen(
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
+                                    val statusText = FinanceEngine.formatPaymentStatusLabel(item.statement.status) +
+                                        if (item.statement.paidAmount > 0.0) {
+                                            " · Paid ${moneyText(item.statement.paidAmount, currency)}"
+                                        } else {
+                                            ""
+                                        }
                                     Text(
-                                        text = buildString {
-                                            append(FinanceEngine.formatPaymentStatusLabel(item.statement.status))
-                                            if (item.statement.paidAmount > 0.0) {
-                                                append(" · Paid ${FinanceEngine.formatMoney(item.statement.paidAmount, currency)}")
-                                            }
-                                        },
+                                        text = statusText,
                                         fontSize = 12.sp,
                                         color = cs.onSurfaceVariant,
+                                        modifier = Modifier.weight(1f),
                                     )
-                                    Button(
-                                        onClick = {
-                                            onOpenTransactionModal(
-                                                TransactionModalPreset(
-                                                    type = TransactionType.PAYMENT,
-                                                    cardId = item.card.id,
-                                                    amount = item.statement.remainingAmount,
-                                                    description = "${item.card.name} Statement Payment",
-                                                    statementCycleKey = item.statement.cycleKey,
-                                                ),
-                                            )
-                                        },
-                                        shape = RoundedCornerShape(50),
-                                        colors = ButtonDefaults.buttonColors(
-                                            containerColor = cs.primaryContainer,
-                                            contentColor = cs.onPrimaryContainer,
-                                        ),
-                                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
-                                        modifier = Modifier.height(34.dp),
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
                                     ) {
-                                        Text("Pay Bill", fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                                        IconButton(
+                                            onClick = {
+                                                openCalendarBillReminder(
+                                                    context = context,
+                                                    cardName = item.card.name,
+                                                    amountFormatted = FinanceEngine.formatMoney(item.statement.remainingAmount, currency),
+                                                    dueDate = item.statement.dueDate,
+                                                )
+                                            },
+                                            modifier = Modifier
+                                                .size(34.dp)
+                                                .clip(CircleShape)
+                                                .background(extras.surfaceHigh),
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Event,
+                                                contentDescription = "Add calendar reminder",
+                                                tint = cs.onSurfaceVariant,
+                                                modifier = Modifier.size(16.dp),
+                                            )
+                                        }
+                                        Button(
+                                            onClick = {
+                                                onOpenTransactionModal(
+                                                    TransactionModalPreset(
+                                                        type = TransactionType.PAYMENT,
+                                                        cardId = item.card.id,
+                                                        amount = item.statement.remainingAmount,
+                                                        description = "${item.card.name} Statement Payment",
+                                                        statementCycleKey = item.statement.cycleKey,
+                                                    ),
+                                                )
+                                            },
+                                            shape = RoundedCornerShape(50),
+                                            colors = ButtonDefaults.buttonColors(
+                                                containerColor = cs.primaryContainer,
+                                                contentColor = cs.onPrimaryContainer,
+                                            ),
+                                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
+                                            modifier = Modifier.height(34.dp),
+                                        ) {
+                                            Text("Pay Bill", fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                                        }
                                     }
                                 }
                             }
@@ -931,7 +1023,7 @@ fun DashboardScreen(
                                 )
                             }
                             Text(
-                                text = FinanceEngine.formatMoney(cardSummary.currentUnbilledAmount, currency),
+                                text = moneyText(cardSummary.currentUnbilledAmount, currency),
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 fontFamily = MonoFontFamily,
@@ -944,6 +1036,41 @@ fun DashboardScreen(
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun QuickActionPill(
+    label: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    onClick: () -> Unit,
+) {
+    val extras = LocalCardLedgerColors.current
+    val cs = MaterialTheme.colorScheme
+    Surface(
+        modifier = Modifier.clickable(onClick = onClick),
+        shape = RoundedCornerShape(50),
+        color = extras.surfaceCard,
+        border = androidx.compose.foundation.BorderStroke(1.dp, cs.outlineVariant.copy(alpha = 0.55f)),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = cs.primary,
+                modifier = Modifier.size(16.dp),
+            )
+            Text(
+                text = label,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium,
+                color = cs.onSurface,
+            )
         }
     }
 }

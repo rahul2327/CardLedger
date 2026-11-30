@@ -20,10 +20,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.Event
 import androidx.compose.material.icons.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -32,6 +34,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -43,6 +46,8 @@ import com.rahul2327.cardledger.model.TransactionModalPreset
 import com.rahul2327.cardledger.model.TransactionType
 import com.rahul2327.cardledger.ui.components.LedgerCard
 import com.rahul2327.cardledger.ui.components.StatusInlineBadge
+import com.rahul2327.cardledger.ui.components.moneyText
+import com.rahul2327.cardledger.ui.components.openCalendarBillReminder
 import com.rahul2327.cardledger.ui.theme.LocalCardLedgerColors
 import com.rahul2327.cardledger.ui.theme.MonoFontFamily
 import com.rahul2327.cardledger.ui.theme.swatchColor
@@ -54,6 +59,7 @@ fun BillsScreen(
     onAddCard: () -> Unit,
     onOpenTransactionModal: (TransactionModalPreset) -> Unit,
 ) {
+    val context = LocalContext.current
     val extras = LocalCardLedgerColors.current
     val cs = MaterialTheme.colorScheme
     val currency = settings.currency
@@ -129,7 +135,7 @@ fun BillsScreen(
                     Text("Total Due Bills", fontSize = 12.sp, color = cs.onSurfaceVariant)
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = FinanceEngine.formatMoney(summary.upcomingCCBills, currency),
+                        text = moneyText(summary.upcomingCCBills, currency),
                         fontSize = 19.sp,
                         fontWeight = FontWeight.SemiBold,
                         fontFamily = MonoFontFamily,
@@ -146,7 +152,7 @@ fun BillsScreen(
                     Text("Current Unbilled", fontSize = 12.sp, color = cs.onSurfaceVariant)
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = FinanceEngine.formatMoney(summary.currentUnbilledTotal, currency),
+                        text = moneyText(summary.currentUnbilledTotal, currency),
                         fontSize = 19.sp,
                         fontWeight = FontWeight.SemiBold,
                         fontFamily = MonoFontFamily,
@@ -267,7 +273,7 @@ fun BillsScreen(
                                 }
                                 Column(horizontalAlignment = Alignment.End) {
                                     Text(
-                                        text = FinanceEngine.formatMoney(item.statement.remainingAmount, currency),
+                                        text = moneyText(item.statement.remainingAmount, currency),
                                         fontSize = 16.sp,
                                         fontWeight = FontWeight.SemiBold,
                                         fontFamily = MonoFontFamily,
@@ -299,27 +305,49 @@ fun BillsScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 StatusInlineBadge(item.statement.status)
-                                Button(
-                                    onClick = {
-                                        onOpenTransactionModal(
-                                            TransactionModalPreset(
-                                                type = TransactionType.PAYMENT,
-                                                cardId = item.card.id,
-                                                amount = item.statement.remainingAmount,
-                                                description = "${item.card.name} Statement Payment",
-                                                statementCycleKey = item.statement.cycleKey,
-                                            ),
-                                        )
-                                    },
-                                    shape = RoundedCornerShape(50),
-                                    colors = ButtonDefaults.buttonColors(
-                                        containerColor = cs.primaryContainer,
-                                        contentColor = cs.onPrimaryContainer,
-                                    ),
-                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
-                                    modifier = Modifier.height(34.dp),
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    Text("Pay Bill", fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                                    FilledTonalButton(
+                                        onClick = {
+                                            openCalendarBillReminder(
+                                                context = context,
+                                                cardName = item.card.name,
+                                                amountFormatted = FinanceEngine.formatMoney(item.statement.remainingAmount, currency),
+                                                dueDate = item.statement.dueDate,
+                                            )
+                                        },
+                                        shape = RoundedCornerShape(50),
+                                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                                        modifier = Modifier.height(34.dp),
+                                    ) {
+                                        Icon(Icons.Rounded.Event, contentDescription = null, modifier = Modifier.size(14.dp))
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text("Remind", fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                                    }
+                                    Button(
+                                        onClick = {
+                                            onOpenTransactionModal(
+                                                TransactionModalPreset(
+                                                    type = TransactionType.PAYMENT,
+                                                    cardId = item.card.id,
+                                                    amount = item.statement.remainingAmount,
+                                                    description = "${item.card.name} Statement Payment",
+                                                    statementCycleKey = item.statement.cycleKey,
+                                                ),
+                                            )
+                                        },
+                                        shape = RoundedCornerShape(50),
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = cs.primaryContainer,
+                                            contentColor = cs.onPrimaryContainer,
+                                        ),
+                                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
+                                        modifier = Modifier.height(34.dp),
+                                    ) {
+                                        Text("Pay Bill", fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                                    }
                                 }
                             }
                         }
@@ -369,7 +397,7 @@ fun BillsScreen(
                     }
                     Column(horizontalAlignment = Alignment.End) {
                         Text(
-                            text = FinanceEngine.formatMoney(cardSummary.currentUnbilledAmount, currency),
+                            text = moneyText(cardSummary.currentUnbilledAmount, currency),
                             fontSize = 14.sp,
                             fontWeight = FontWeight.SemiBold,
                             fontFamily = MonoFontFamily,
@@ -416,7 +444,7 @@ fun BillsScreen(
                             }
                             Column(horizontalAlignment = Alignment.End) {
                                 Text(
-                                    text = FinanceEngine.formatMoney(stmt.billedAmount, currency),
+                                    text = moneyText(stmt.billedAmount, currency),
                                     fontSize = 13.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     fontFamily = MonoFontFamily,

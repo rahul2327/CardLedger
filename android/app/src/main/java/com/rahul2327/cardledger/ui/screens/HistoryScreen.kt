@@ -15,8 +15,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowDropDown
@@ -52,6 +52,7 @@ import com.rahul2327.cardledger.model.Transaction
 import com.rahul2327.cardledger.model.TransactionType
 import com.rahul2327.cardledger.ui.components.LedgerCard
 import com.rahul2327.cardledger.ui.components.TransactionRowItem
+import com.rahul2327.cardledger.ui.components.moneyText
 import com.rahul2327.cardledger.ui.theme.LocalCardLedgerColors
 import com.rahul2327.cardledger.ui.theme.MonoFontFamily
 
@@ -62,6 +63,13 @@ private enum class HistoryTypeFilter(val label: String) {
     PAYMENT("Paid"),
     CASHBACK("Cashback"),
 }
+
+private data class MonthGroup(
+    val monthKey: String,
+    val title: String,
+    val spentTotal: Double,
+    val transactions: List<Transaction>,
+)
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -79,9 +87,11 @@ fun HistoryScreen(
 
     var query by remember { mutableStateOf("") }
     var typeFilter by remember { mutableStateOf(HistoryTypeFilter.ALL) }
-    var sourceFilterKey by remember { mutableStateOf("all") } // "all", "card:<id>", "bank:<id>"
+    var sourceFilterKey by remember { mutableStateOf("all") }
     var newestFirst by remember { mutableStateOf(true) }
     var sourceMenuExpanded by remember { mutableStateOf(false) }
+
+    val hasActiveFilters = query.isNotBlank() || typeFilter != HistoryTypeFilter.ALL || sourceFilterKey != "all"
 
     val cardById = remember(cards) { cards.associateBy { it.id } }
 
@@ -133,6 +143,26 @@ fun HistoryScreen(
         if (newestFirst) list else list.reversed()
     }
 
+    val monthGroups = remember(filtered) {
+        val grouped = LinkedHashMap<String, MutableList<Transaction>>()
+        for (tx in filtered) {
+            val key = tx.date.take(7)
+            grouped.getOrPut(key) { mutableListOf() }.add(tx)
+        }
+        grouped.entries.map { (key, list) ->
+            val spent = FinanceEngine.roundMoney(
+                list.filter { it.type == TransactionType.SPEND || it.type == TransactionType.BANK_SPEND }
+                    .sumOf { it.amount },
+            )
+            MonthGroup(
+                monthKey = key,
+                title = FinanceEngine.formatMonthYearHeader(key),
+                spentTotal = spent,
+                transactions = list,
+            )
+        }
+    }
+
     val filteredSpent = remember(filtered) {
         FinanceEngine.roundMoney(
             filtered.filter { it.type == TransactionType.SPEND || it.type == TransactionType.BANK_SPEND }
@@ -152,10 +182,10 @@ fun HistoryScreen(
 
     LazyColumn(
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 112.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         // Search & Filter Panel
-        item {
+        item(key = "filters") {
             LedgerCard(contentPadding = PaddingValues(14.dp)) {
                 OutlinedTextField(
                     value = query,
@@ -184,7 +214,7 @@ fun HistoryScreen(
 
                 Spacer(modifier = Modifier.height(10.dp))
 
-                // 5 wrapping type filter pills
+                // 5 wrapping type filter pills + Clear button
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -206,6 +236,26 @@ fun HistoryScreen(
                                 fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
                                 color = if (active) cs.onPrimaryContainer else cs.onSurfaceVariant,
                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                            )
+                        }
+                    }
+
+                    if (hasActiveFilters) {
+                        Surface(
+                            modifier = Modifier.clickable {
+                                query = ""
+                                typeFilter = HistoryTypeFilter.ALL
+                                sourceFilterKey = "all"
+                            },
+                            shape = RoundedCornerShape(50),
+                            color = cs.errorContainer.copy(alpha = 0.7f),
+                        ) {
+                            Text(
+                                text = "Reset",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = cs.onErrorContainer,
+                                modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
                             )
                         }
                     }
@@ -321,7 +371,7 @@ fun HistoryScreen(
         }
 
         // Filtered Totals Strip
-        item {
+        item(key = "totals") {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -339,7 +389,7 @@ fun HistoryScreen(
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(
-                        text = "Spent ${FinanceEngine.formatMoney(filteredSpent, currency, compact = true)}",
+                        text = "Spent ${moneyText(filteredSpent, currency, compact = true)}",
                         fontSize = 12.sp,
                         fontFamily = MonoFontFamily,
                         fontWeight = FontWeight.Medium,
@@ -347,7 +397,7 @@ fun HistoryScreen(
                     )
                     if (filteredPaid > 0.0) {
                         Text(
-                            text = "Paid ${FinanceEngine.formatMoney(filteredPaid, currency, compact = true)}",
+                            text = "Paid ${moneyText(filteredPaid, currency, compact = true)}",
                             fontSize = 12.sp,
                             fontFamily = MonoFontFamily,
                             fontWeight = FontWeight.Medium,
@@ -356,7 +406,7 @@ fun HistoryScreen(
                     }
                     if (filteredCashback > 0.0) {
                         Text(
-                            text = "CB +${FinanceEngine.formatMoney(filteredCashback, currency, compact = true)}",
+                            text = "CB +${moneyText(filteredCashback, currency, compact = true)}",
                             fontSize = 12.sp,
                             fontFamily = MonoFontFamily,
                             fontWeight = FontWeight.Medium,
@@ -367,9 +417,9 @@ fun HistoryScreen(
             }
         }
 
-        // Transactions List
+        // Month-Grouped Virtualized Transactions List
         if (filtered.isEmpty()) {
-            item {
+            item(key = "empty") {
                 LedgerCard(contentPadding = PaddingValues(24.dp)) {
                     Column(
                         modifier = Modifier.fillMaxWidth(),
@@ -392,9 +442,51 @@ fun HistoryScreen(
                 }
             }
         } else {
-            item {
-                LedgerCard(contentPadding = PaddingValues(0.dp)) {
-                    filtered.forEachIndexed { idx, tx ->
+            monthGroups.forEach { group ->
+                item(key = "hdr-${group.monthKey}") {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 6.dp, vertical = 4.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = group.title,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = cs.onSurfaceVariant,
+                        )
+                        if (group.spentTotal > 0.0) {
+                            Text(
+                                text = "Spent ${moneyText(group.spentTotal, currency)}",
+                                fontSize = 12.sp,
+                                fontFamily = MonoFontFamily,
+                                fontWeight = FontWeight.Medium,
+                                color = cs.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+
+                itemsIndexed(
+                    items = group.transactions,
+                    key = { _, tx -> tx.id },
+                ) { idx, tx ->
+                    val isFirst = idx == 0
+                    val isLast = idx == group.transactions.lastIndex
+                    val shape = RoundedCornerShape(
+                        topStart = if (isFirst) 20.dp else 4.dp,
+                        topEnd = if (isFirst) 20.dp else 4.dp,
+                        bottomStart = if (isLast) 20.dp else 4.dp,
+                        bottomEnd = if (isLast) 20.dp else 4.dp,
+                    )
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = shape,
+                        color = extras.surfaceCard,
+                        border = BorderStroke(1.dp, cs.outlineVariant.copy(alpha = 0.45f)),
+                    ) {
                         TransactionRowItem(
                             tx = tx,
                             cardById = cardById,
@@ -405,9 +497,6 @@ fun HistoryScreen(
                             onEdit = onEditTransaction,
                             onDelete = onDeleteTransaction,
                         )
-                        if (idx < filtered.lastIndex) {
-                            HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.4f))
-                        }
                     }
                 }
             }

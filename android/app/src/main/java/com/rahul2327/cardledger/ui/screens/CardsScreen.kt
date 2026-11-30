@@ -25,6 +25,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.CreditCard
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
@@ -58,6 +59,7 @@ import com.rahul2327.cardledger.model.TransactionType
 import com.rahul2327.cardledger.ui.components.LedgerCard
 import com.rahul2327.cardledger.ui.components.StatusInlineBadge
 import com.rahul2327.cardledger.ui.components.TransactionRowItem
+import com.rahul2327.cardledger.ui.components.moneyText
 import com.rahul2327.cardledger.ui.theme.LocalCardLedgerColors
 import com.rahul2327.cardledger.ui.theme.MonoFontFamily
 import com.rahul2327.cardledger.ui.theme.accentColor
@@ -208,7 +210,7 @@ fun CardsScreen(
                                 )
                             }
                             Text(
-                                text = FinanceEngine.formatMoney(item.currentOutstanding, currency),
+                                text = moneyText(item.currentOutstanding, currency),
                                 fontSize = 16.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 fontFamily = MonoFontFamily,
@@ -216,7 +218,7 @@ fun CardsScreen(
                             )
                             Text(
                                 text = if (item.upcomingBillAmount > 0.0) {
-                                    "Bill ${FinanceEngine.formatMoney(item.upcomingBillAmount, currency)}"
+                                    "Bill ${moneyText(item.upcomingBillAmount, currency)}"
                                 } else {
                                     "No bill due"
                                 },
@@ -269,6 +271,34 @@ fun CardsScreen(
                             fontSize = 12.sp,
                             color = cs.onSurfaceVariant,
                         )
+                        activeSummary.nextDueDate?.let { dueDateStr ->
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Surface(
+                                modifier = Modifier.clickable { onEditCard(card) },
+                                shape = RoundedCornerShape(50),
+                                color = extras.surfaceHigh,
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.CalendarMonth,
+                                        contentDescription = null,
+                                        tint = cs.primary,
+                                        modifier = Modifier.size(12.dp),
+                                    )
+                                    Text(
+                                        text = "Bill due ${FinanceEngine.formatShortDate(dueDateStr)}" +
+                                            if (card.dueDateOverride != null) " (Custom)" else "",
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = cs.onSurface,
+                                    )
+                                }
+                            }
+                        }
                     }
                     Row {
                         IconButton(
@@ -381,9 +411,9 @@ fun CardsScreen(
                 ) {
                     MetricTile(
                         label = "Outstanding",
-                        value = FinanceEngine.formatMoney(activeSummary.currentOutstanding, currency),
+                        value = moneyText(activeSummary.currentOutstanding, currency),
                         sub = if (activeSummary.creditSurplus > 0.0) {
-                            "Credit +${FinanceEngine.formatMoney(activeSummary.creditSurplus, currency)}"
+                            "Credit +${moneyText(activeSummary.creditSurplus, currency)}"
                         } else {
                             "Total due"
                         },
@@ -391,7 +421,7 @@ fun CardsScreen(
                     )
                     MetricTile(
                         label = "Generated Bill",
-                        value = FinanceEngine.formatMoney(activeSummary.upcomingBillAmount, currency),
+                        value = moneyText(activeSummary.upcomingBillAmount, currency),
                         sub = activeSummary.nextDueDate?.let { "Due ${FinanceEngine.formatDayMonth(it)}" } ?: "Settled",
                         modifier = Modifier.weight(1f),
                     )
@@ -403,13 +433,13 @@ fun CardsScreen(
                 ) {
                     MetricTile(
                         label = "Current Unbilled",
-                        value = FinanceEngine.formatMoney(activeSummary.currentUnbilledAmount, currency),
+                        value = moneyText(activeSummary.currentUnbilledAmount, currency),
                         sub = "Bills ${FinanceEngine.formatDayMonth(activeSummary.nextStatementDate)}",
                         modifier = Modifier.weight(1f),
                     )
                     MetricTile(
                         label = "Cashback Earned",
-                        value = FinanceEngine.formatMoney(activeSummary.totalCashback, currency),
+                        value = moneyText(activeSummary.totalCashback, currency),
                         sub = "All-time rewards",
                         valueColor = if (activeSummary.totalCashback > 0.0) extras.success else cs.onSurface,
                         modifier = Modifier.weight(1f),
@@ -423,15 +453,15 @@ fun CardsScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
                         Text(
-                            text = "Limit ${FinanceEngine.formatMoney(card.limit, currency)}",
+                            text = "Limit ${moneyText(card.limit, currency)}",
                             fontSize = 12.sp,
                             color = cs.onSurfaceVariant,
                         )
                         Text(
                             text = if (isOverLimit) {
-                                "Over limit by ${FinanceEngine.formatMoney(abs(activeSummary.remainingLimit ?: 0.0), currency)}"
+                                "Over limit by ${moneyText(abs(activeSummary.remainingLimit ?: 0.0), currency)}"
                             } else {
-                                "Avail ${FinanceEngine.formatMoney(activeSummary.remainingLimit ?: 0.0, currency)} (${activeSummary.utilizationPercent}%)"
+                                "Avail ${moneyText(activeSummary.remainingLimit ?: 0.0, currency)} (${activeSummary.utilizationPercent}%)"
                             },
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Medium,
@@ -523,7 +553,7 @@ fun CardsScreen(
                                 }
                                 Column(horizontalAlignment = Alignment.End) {
                                     Text(
-                                        text = FinanceEngine.formatMoney(stmt.billedAmount, currency),
+                                        text = moneyText(stmt.billedAmount, currency),
                                         fontSize = 14.sp,
                                         fontWeight = FontWeight.SemiBold,
                                         fontFamily = MonoFontFamily,
@@ -539,8 +569,8 @@ fun CardsScreen(
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     Text(
-                                        text = "Remaining ${FinanceEngine.formatMoney(stmt.remainingAmount, currency)}" +
-                                            if (stmt.paidAmount > 0.0) " · Paid ${FinanceEngine.formatMoney(stmt.paidAmount, currency)}" else "",
+                                        text = "Remaining ${moneyText(stmt.remainingAmount, currency)}" +
+                                            if (stmt.paidAmount > 0.0) " · Paid ${moneyText(stmt.paidAmount, currency)}" else "",
                                         fontSize = 12.sp,
                                         color = cs.onSurfaceVariant,
                                     )
@@ -588,7 +618,7 @@ fun CardsScreen(
                         color = cs.onSurface,
                     )
                     Text(
-                        text = "Spent ${FinanceEngine.formatMoney(activeSummary.totalSpend, currency)} · Paid ${FinanceEngine.formatMoney(activeSummary.totalPayments, currency)}",
+                        text = "Spent ${moneyText(activeSummary.totalSpend, currency)} · Paid ${moneyText(activeSummary.totalPayments, currency)}",
                         fontSize = 12.sp,
                         color = cs.onSurfaceVariant,
                     )

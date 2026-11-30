@@ -48,6 +48,7 @@ import com.rahul2327.cardledger.model.AppSettings
 import com.rahul2327.cardledger.model.CurrencyCode
 import com.rahul2327.cardledger.model.ThemeMode
 import com.rahul2327.cardledger.ui.components.LedgerCard
+import com.rahul2327.cardledger.ui.components.moneyText
 import com.rahul2327.cardledger.ui.theme.LocalCardLedgerColors
 import com.rahul2327.cardledger.ui.theme.MonoFontFamily
 
@@ -194,7 +195,7 @@ fun SettingsScreen(
                         Column {
                             Text("Bank Accounts", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = cs.onSurface)
                             Text(
-                                text = "${settings.bankAccounts.size} ${if (settings.bankAccounts.size == 1) "account" else "accounts"} · Total ${FinanceEngine.formatMoney(FinanceEngine.getTotalBankBalance(settings), currency)}",
+                                text = "${settings.bankAccounts.size} ${if (settings.bankAccounts.size == 1) "account" else "accounts"} · Total ${moneyText(FinanceEngine.getTotalBankBalance(settings), currency)}",
                                 fontSize = 12.sp,
                                 color = cs.onSurfaceVariant,
                             )
@@ -221,7 +222,7 @@ fun SettingsScreen(
                             ) {
                                 Text(acc.name, fontSize = 13.sp, color = cs.onSurfaceVariant)
                                 Text(
-                                    text = FinanceEngine.formatMoney(acc.balance, currency),
+                                    text = moneyText(acc.balance, currency),
                                     fontSize = 13.sp,
                                     fontFamily = MonoFontFamily,
                                     fontWeight = FontWeight.Medium,
@@ -398,6 +399,13 @@ fun SettingsScreen(
                             text = "Built purely in native Kotlin & Jetpack Compose with zero internet permission. Your cards, balances, and transactions never leave this device.",
                             fontSize = 12.sp,
                             color = cs.onSurfaceVariant,
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = "CardLedger v2.1.0 · Native Android",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = cs.onSurfaceVariant.copy(alpha = 0.8f),
                         )
                     }
                 }

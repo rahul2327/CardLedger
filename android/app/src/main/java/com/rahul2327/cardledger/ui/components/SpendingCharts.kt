@@ -318,7 +318,7 @@ fun SpendingChartsSection(
                         color = cs.onSurface,
                     )
                     val splitLine = if (bankSpendTotal > 0.0 && cardSpendTotal > 0.0) {
-                        "${filteredSpends.size} expenses · Cards ${FinanceEngine.formatMoney(cardSpendTotal, currency)} · UPI ${FinanceEngine.formatMoney(bankSpendTotal, currency)}"
+                        "${filteredSpends.size} expenses · Cards ${moneyText(cardSpendTotal, currency)} · UPI ${moneyText(bankSpendTotal, currency)}"
                     } else {
                         "${filteredSpends.size} ${if (filteredSpends.size == 1) "expense" else "expenses"} · Tap a category to focus"
                     }
@@ -409,7 +409,7 @@ fun SpendingChartsSection(
                                 maxLines = 1,
                             )
                             Text(
-                                text = FinanceEngine.formatMoney(
+                                text = moneyText(
                                     activeCategorySlice?.amount ?: totalCategorySpend,
                                     currency,
                                 ),
@@ -486,7 +486,7 @@ fun SpendingChartsSection(
                                         color = cs.onSurfaceVariant,
                                     )
                                     Text(
-                                        text = FinanceEngine.formatMoney(slice.amount, currency),
+                                        text = moneyText(slice.amount, currency),
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.SemiBold,
                                         fontFamily = MonoFontFamily,
@@ -578,7 +578,7 @@ fun SpendingChartsSection(
                                     .background(cs.primary),
                             )
                             Text(
-                                text = FinanceEngine.formatMoney(activeMonth.spend, currency),
+                                text = moneyText(activeMonth.spend, currency),
                                 fontSize = 12.sp,
                                 fontFamily = MonoFontFamily,
                                 fontWeight = FontWeight.Medium,
@@ -596,7 +596,7 @@ fun SpendingChartsSection(
                                     .background(extras.success),
                             )
                             Text(
-                                text = FinanceEngine.formatMoney(activeMonth.payment, currency),
+                                text = moneyText(activeMonth.payment, currency),
                                 fontSize = 12.sp,
                                 fontFamily = MonoFontFamily,
                                 fontWeight = FontWeight.Medium,
@@ -605,7 +605,7 @@ fun SpendingChartsSection(
                         }
                         if (activeMonth.cashback > 0.0) {
                             Text(
-                                text = "+${FinanceEngine.formatMoney(activeMonth.cashback, currency)} CB",
+                                text = "+${moneyText(activeMonth.cashback, currency)} CB",
                                 fontSize = 11.sp,
                                 fontFamily = MonoFontFamily,
                                 fontWeight = FontWeight.Medium,
@@ -757,7 +757,7 @@ fun SpendingChartsSection(
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text(
-                                    text = "${FinanceEngine.formatMoney(src.amount, currency)} (${src.percent}%)",
+                                    text = "${moneyText(src.amount, currency)} (${src.percent}%)",
                                     fontSize = 12.sp,
                                     fontFamily = MonoFontFamily,
                                     color = cs.onSurfaceVariant,

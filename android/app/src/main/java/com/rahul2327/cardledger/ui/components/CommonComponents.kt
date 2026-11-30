@@ -1,5 +1,8 @@
 package com.rahul2327.cardledger.ui.components
 
+import android.content.Context
+import android.content.Intent
+import android.provider.CalendarContract
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -50,7 +53,55 @@ import com.rahul2327.cardledger.model.PaymentStatus
 import com.rahul2327.cardledger.model.Transaction
 import com.rahul2327.cardledger.model.TransactionType
 import com.rahul2327.cardledger.ui.theme.LocalCardLedgerColors
+import com.rahul2327.cardledger.ui.theme.LocalHideBalances
 import com.rahul2327.cardledger.ui.theme.MonoFontFamily
+import java.util.Calendar
+
+@Composable
+fun moneyText(
+    amount: Double,
+    currency: CurrencyCode,
+    compact: Boolean = false,
+    showSign: Boolean = false,
+): String {
+    if (LocalHideBalances.current) {
+        return "${currency.symbol}••••"
+    }
+    return FinanceEngine.formatMoney(amount, currency, compact = compact, showSign = showSign)
+}
+
+fun openCalendarBillReminder(
+    context: Context,
+    cardName: String,
+    amountFormatted: String,
+    dueDate: String,
+): Boolean {
+    val p = FinanceEngine.parseDateParts(dueDate)
+    val startCal = Calendar.getInstance().apply {
+        set(Calendar.YEAR, p.year)
+        set(Calendar.MONTH, p.month - 1)
+        set(Calendar.DAY_OF_MONTH, p.day)
+        set(Calendar.HOUR_OF_DAY, 9)
+        set(Calendar.MINUTE, 0)
+        set(Calendar.SECOND, 0)
+        set(Calendar.MILLISECOND, 0)
+    }
+    val intent = Intent(Intent.ACTION_INSERT).apply {
+        data = CalendarContract.Events.CONTENT_URI
+        putExtra(CalendarContract.EXTRA_EVENT_ALL_DAY, true)
+        putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, startCal.timeInMillis)
+        putExtra(CalendarContract.EXTRA_EVENT_END_TIME, startCal.timeInMillis + 86_400_000L)
+        putExtra(CalendarContract.Events.TITLE, "Pay $cardName Bill ($amountFormatted)")
+        putExtra(
+            CalendarContract.Events.DESCRIPTION,
+            "Credit card statement due reminder created from CardLedger for $cardName.",
+        )
+    }
+    return runCatching {
+        context.startActivity(intent)
+        true
+    }.getOrDefault(false)
+}
 
 @Composable
 fun LedgerCard(
@@ -226,7 +277,7 @@ fun TransactionRowItem(
 
         Column(horizontalAlignment = Alignment.End) {
             Text(
-                text = "$amountPrefix${FinanceEngine.formatMoney(tx.amount, currency)}",
+                text = "$amountPrefix${moneyText(tx.amount, currency)}",
                 fontSize = 14.sp,
                 fontWeight = FontWeight.SemiBold,
                 fontFamily = MonoFontFamily,

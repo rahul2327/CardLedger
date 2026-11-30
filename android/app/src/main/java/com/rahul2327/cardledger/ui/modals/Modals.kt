@@ -34,6 +34,7 @@ import androidx.compose.material.icons.rounded.ArrowDropDown
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CreditCard
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
@@ -307,32 +308,48 @@ fun TransactionFormSheet(
                         )
                     }
                 } else {
-                    Box(modifier = Modifier.fillMaxWidth()) {
-                        SelectorField(
-                            label = "Credit Card",
-                            value = selectedCard?.let { c ->
-                                if (c.lastFour.isNotEmpty()) "${c.name} ••${c.lastFour}" else c.name
-                            } ?: "Select card",
-                            onClick = { cardMenuOpen = true },
-                        )
-                        DropdownMenu(
-                            expanded = cardMenuOpen,
-                            onDismissRequest = { cardMenuOpen = false },
-                        ) {
-                            cards.forEach { card ->
-                                DropdownMenuItem(
-                                    text = {
-                                        Text(
-                                            if (card.lastFour.isNotEmpty()) "${card.name} ••${card.lastFour}" else card.name,
-                                        )
-                                    },
-                                    onClick = {
-                                        selectedCardId = card.id
-                                        selectedCycleKey = ""
-                                        cardMenuOpen = false
-                                    },
-                                )
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Box(modifier = Modifier.fillMaxWidth()) {
+                            SelectorField(
+                                label = "Credit Card",
+                                value = selectedCard?.let { c ->
+                                    if (c.lastFour.isNotEmpty()) "${c.name} ••${c.lastFour}" else c.name
+                                } ?: "Select card",
+                                onClick = { cardMenuOpen = true },
+                            )
+                            DropdownMenu(
+                                expanded = cardMenuOpen,
+                                onDismissRequest = { cardMenuOpen = false },
+                            ) {
+                                cards.forEach { card ->
+                                    DropdownMenuItem(
+                                        text = {
+                                            Text(
+                                                if (card.lastFour.isNotEmpty()) "${card.name} ••${card.lastFour}" else card.name,
+                                            )
+                                        },
+                                        onClick = {
+                                            selectedCardId = card.id
+                                            selectedCycleKey = ""
+                                            cardMenuOpen = false
+                                        },
+                                    )
+                                }
                             }
+                        }
+                        if (txType == TransactionType.SPEND && selectedCardSummary != null) {
+                            val remLimit = selectedCardSummary.remainingLimit
+                            val hintText = if (remLimit != null) {
+                                "Available limit: ${FinanceEngine.formatMoney(remLimit, currency)} · Outstanding ${FinanceEngine.formatMoney(selectedCardSummary.currentOutstanding, currency)}"
+                            } else {
+                                "Current outstanding: ${FinanceEngine.formatMoney(selectedCardSummary.currentOutstanding, currency)}"
+                            }
+                            Text(
+                                text = hintText,
+                                fontSize = 11.sp,
+                                color = if (remLimit != null && remLimit < 0.0) cs.error else cs.onSurfaceVariant,
+                                modifier = Modifier.padding(start = 4.dp),
+                            )
                         }
                     }
                 }
@@ -417,48 +434,118 @@ fun TransactionFormSheet(
             }
 
             // Description
-            OutlinedTextField(
-                value = description,
-                onValueChange = { next ->
-                    description = next
-                    if (!categoryManuallyPicked) {
-                        category = null
-                    }
-                    errorText = null
-                },
-                label = {
-                    Text(
-                        when (txType) {
-                            TransactionType.SPEND -> "Description (e.g. Swiggy, Fuel, Amazon)"
-                            TransactionType.BANK_SPEND -> "Description (e.g. Kirana UPI, Auto, Rent)"
-                            TransactionType.PAYMENT -> "Description (e.g. Statement Payment)"
-                            TransactionType.CASHBACK -> "Description (e.g. 5% Cashback Credit)"
-                        },
-                    )
-                },
-                singleLine = true,
-                shape = RoundedCornerShape(16.dp),
-                modifier = Modifier.fillMaxWidth(),
-            )
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                OutlinedTextField(
+                    value = description,
+                    onValueChange = { next ->
+                        description = next
+                        if (!categoryManuallyPicked) {
+                            category = null
+                        }
+                        errorText = null
+                    },
+                    label = {
+                        Text(
+                            when (txType) {
+                                TransactionType.SPEND -> "Description (e.g. Swiggy, Fuel, Amazon)"
+                                TransactionType.BANK_SPEND -> "Description (e.g. Kirana UPI, Auto, Rent)"
+                                TransactionType.PAYMENT -> "Description (e.g. Statement Payment)"
+                                TransactionType.CASHBACK -> "Description (e.g. 5% Cashback Credit)"
+                            },
+                        )
+                    },
+                    singleLine = true,
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                )
 
-            // Date Picker trigger
-            SelectorField(
-                label = "Date",
-                value = FinanceEngine.formatShortDate(dateStr),
-                trailingIcon = Icons.Rounded.CalendarMonth,
-                onClick = {
-                    val p = FinanceEngine.parseDateParts(dateStr)
-                    DatePickerDialog(
-                        context,
-                        { _, year, monthZero, day ->
-                            dateStr = FinanceEngine.formatDateParts(year, monthZero + 1, day)
-                        },
-                        p.year,
-                        p.month - 1,
-                        p.day,
-                    ).show()
-                },
-            )
+                if (txType == TransactionType.CASHBACK) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        listOf("Statement Cashback", "5% Cashback", "UPI Cashback").forEach { quickLabel ->
+                            Surface(
+                                modifier = Modifier.clickable { description = quickLabel },
+                                shape = RoundedCornerShape(50),
+                                color = extras.surfaceHigh,
+                            ) {
+                                Text(
+                                    text = quickLabel,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = cs.onSurfaceVariant,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Date Picker with Today / Yesterday 1-tap chips
+            val yesterdayDate = remember(todayDate) { FinanceEngine.addDaysToDateString(todayDate, -1) }
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    val isToday = dateStr == todayDate
+                    val isYesterday = dateStr == yesterdayDate
+                    Surface(
+                        modifier = Modifier.clickable { dateStr = todayDate },
+                        shape = RoundedCornerShape(50),
+                        color = if (isToday) cs.primaryContainer else extras.surfaceHigh,
+                    ) {
+                        Text(
+                            text = "Today",
+                            fontSize = 12.sp,
+                            fontWeight = if (isToday) FontWeight.SemiBold else FontWeight.Medium,
+                            color = if (isToday) cs.onPrimaryContainer else cs.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        )
+                    }
+                    Surface(
+                        modifier = Modifier.clickable { dateStr = yesterdayDate },
+                        shape = RoundedCornerShape(50),
+                        color = if (isYesterday) cs.primaryContainer else extras.surfaceHigh,
+                    ) {
+                        Text(
+                            text = "Yesterday",
+                            fontSize = 12.sp,
+                            fontWeight = if (isYesterday) FontWeight.SemiBold else FontWeight.Medium,
+                            color = if (isYesterday) cs.onPrimaryContainer else cs.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        )
+                    }
+                    Spacer(modifier = Modifier.weight(1f))
+                    Text(
+                        text = FinanceEngine.formatShortDate(dateStr),
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = cs.primary,
+                    )
+                }
+
+                SelectorField(
+                    label = "Transaction Date",
+                    value = FinanceEngine.formatShortDate(dateStr),
+                    trailingIcon = Icons.Rounded.CalendarMonth,
+                    onClick = {
+                        val p = FinanceEngine.parseDateParts(dateStr)
+                        DatePickerDialog(
+                            context,
+                            { _, year, monthZero, day ->
+                                dateStr = FinanceEngine.formatDateParts(year, monthZero + 1, day)
+                            },
+                            p.year,
+                            p.month - 1,
+                            p.day,
+                        ).show()
+                    },
+                )
+            }
 
             // Category Chips (for Card Spend & Bank / UPI Spend)
             if (txType == TransactionType.SPEND || txType == TransactionType.BANK_SPEND) {
@@ -887,6 +974,7 @@ fun CardFormSheet(
     onDismiss: () -> Unit,
     onSave: (CardInput) -> Unit,
 ) {
+    val context = LocalContext.current
     val extras = LocalCardLedgerColors.current
     val cs = MaterialTheme.colorScheme
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -896,14 +984,21 @@ fun CardFormSheet(
     var limitText by remember { mutableStateOf(editingCard?.limit?.let { formatInputNumber(it) } ?: "") }
     var billingDayText by remember { mutableStateOf((editingCard?.billingDay ?: 15).toString()) }
     var dueDayText by remember { mutableStateOf((editingCard?.dueDay ?: 5).toString()) }
+    var dueDateOverride by remember { mutableStateOf(editingCard?.dueDateOverride ?: "") }
     var colorToken by remember { mutableStateOf(editingCard?.colorToken ?: CardColorToken.TEAL) }
     var errorText by remember { mutableStateOf<String?>(null) }
 
     val parsedBillingDay = billingDayText.toIntOrNull()?.coerceIn(1, 31)
     val parsedDueDay = dueDayText.toIntOrNull()?.coerceIn(1, 31)
-    val preview = remember(parsedBillingDay, parsedDueDay, todayDate) {
+    val validDueOverride = dueDateOverride.takeIf { FinanceEngine.isValidCalendarDate(it) }
+    val preview = remember(parsedBillingDay, parsedDueDay, todayDate, validDueOverride) {
         if (parsedBillingDay != null && parsedDueDay != null) {
-            FinanceEngine.previewCardSchedule(parsedBillingDay, parsedDueDay, todayDate)
+            FinanceEngine.previewCardSchedule(
+                billingDay = parsedBillingDay,
+                dueDay = parsedDueDay,
+                today = todayDate,
+                dueDateOverride = validDueOverride,
+            )
         } else {
             null
         }
@@ -964,28 +1059,121 @@ fun CardFormSheet(
                 )
             }
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                OutlinedTextField(
-                    value = billingDayText,
-                    onValueChange = { billingDayText = it.filter { ch -> ch.isDigit() }.take(2); errorText = null },
-                    label = { Text("Billing Day (1–31)") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    singleLine = true,
-                    shape = RoundedCornerShape(16.dp),
-                    modifier = Modifier.weight(1f),
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = "Billing Cycle & Bill Due Date",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = cs.onSurfaceVariant,
                 )
-                OutlinedTextField(
-                    value = dueDayText,
-                    onValueChange = { dueDayText = it.filter { ch -> ch.isDigit() }.take(2); errorText = null },
-                    label = { Text("Due Day (1–31)") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    singleLine = true,
-                    shape = RoundedCornerShape(16.dp),
-                    modifier = Modifier.weight(1f),
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    OutlinedTextField(
+                        value = billingDayText,
+                        onValueChange = { billingDayText = it.filter { ch -> ch.isDigit() }.take(2); errorText = null },
+                        label = { Text("Statement Day (1–31)") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true,
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier.weight(1f),
+                    )
+                    OutlinedTextField(
+                        value = dueDayText,
+                        onValueChange = { dueDayText = it.filter { ch -> ch.isDigit() }.take(2); errorText = null },
+                        label = { Text("Bill Due Day (1–31)") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true,
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+
+                // 1-tap grace period presets (+15d, +18d, +20d after statement day)
+                if (parsedBillingDay != null) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "Due after bill:",
+                            fontSize = 11.sp,
+                            color = cs.onSurfaceVariant,
+                        )
+                        listOf(15, 18, 20).forEach { offset ->
+                            val suggestedDay = FinanceEngine.computeDueDayFromOffset(parsedBillingDay, offset, todayDate)
+                            Surface(
+                                modifier = Modifier.clickable {
+                                    dueDayText = suggestedDay.toString()
+                                    errorText = null
+                                },
+                                shape = RoundedCornerShape(50),
+                                color = extras.surfaceHigh,
+                            ) {
+                                Text(
+                                    text = "+${offset}d (${FinanceEngine.formatOrdinalDay(suggestedDay)})",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = cs.primary,
+                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Optional exact calendar Bill Due Date picker
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(modifier = Modifier.weight(1f)) {
+                        SelectorField(
+                            label = "Exact Bill Due Date (Optional)",
+                            value = if (validDueOverride != null) {
+                                FinanceEngine.formatShortDate(validDueOverride)
+                            } else {
+                                "Auto from monthly due day"
+                            },
+                            trailingIcon = Icons.Rounded.CalendarMonth,
+                            onClick = {
+                                val seedDate = validDueOverride
+                                    ?: preview?.latestStatementDueDate
+                                    ?: todayDate
+                                val p = FinanceEngine.parseDateParts(seedDate)
+                                DatePickerDialog(
+                                    context,
+                                    { _, year, monthZero, day ->
+                                        dueDateOverride = FinanceEngine.formatDateParts(year, monthZero + 1, day)
+                                        dueDayText = day.toString()
+                                    },
+                                    p.year,
+                                    p.month - 1,
+                                    p.day,
+                                ).show()
+                            },
+                        )
+                    }
+                    if (validDueOverride != null) {
+                        IconButton(
+                            onClick = { dueDateOverride = "" },
+                            modifier = Modifier
+                                .size(40.dp)
+                                .clip(CircleShape)
+                                .background(extras.surfaceHigh),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = "Clear exact due date",
+                                tint = cs.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                    }
+                }
             }
 
             if (preview != null) {
@@ -999,18 +1187,18 @@ fun CardFormSheet(
                         verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
                         Text(
-                            text = "Cycle Preview",
+                            text = if (validDueOverride != null) "Cycle Preview (Custom Due Date Set)" else "Cycle Preview",
                             fontSize = 11.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = cs.primary,
                         )
                         Text(
-                            text = "Current cycle: ${FinanceEngine.formatDayMonth(preview.currentCycleStart)} – ${FinanceEngine.formatDayMonth(preview.nextStatementDate)} (Due ${FinanceEngine.formatDayMonth(preview.nextStatementDueDate)})",
+                            text = "Current cycle: ${FinanceEngine.formatDayMonth(preview.currentCycleStart)} – ${FinanceEngine.formatDayMonth(preview.nextStatementDate)} (Due ${FinanceEngine.formatShortDate(preview.nextStatementDueDate)})",
                             fontSize = 12.sp,
                             color = cs.onSurfaceVariant,
                         )
                         Text(
-                            text = "Latest bill: ${FinanceEngine.formatDayMonth(preview.latestStatementDate)} (Due ${FinanceEngine.formatDayMonth(preview.latestStatementDueDate)})",
+                            text = "Latest bill: ${FinanceEngine.formatDayMonth(preview.latestStatementDate)} (Due ${FinanceEngine.formatShortDate(preview.latestStatementDueDate)})",
                             fontSize = 12.sp,
                             color = cs.onSurfaceVariant,
                         )
@@ -1083,7 +1271,7 @@ fun CardFormSheet(
                             return@Button
                         }
                         if (bDay == null || bDay !in 1..31 || dDay == null || dDay !in 1..31) {
-                            errorText = "Billing day and due day must be between 1 and 31."
+                            errorText = "Statement day and bill due day must be between 1 and 31."
                             return@Button
                         }
                         if (limitText.trim().isNotEmpty() && (parsedLimit == null || parsedLimit <= 0.0)) {
@@ -1099,6 +1287,7 @@ fun CardFormSheet(
                                 limit = parsedLimit,
                                 billingDay = bDay,
                                 dueDay = dDay,
+                                dueDateOverride = validDueOverride,
                                 colorToken = colorToken,
                             ),
                         )

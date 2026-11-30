@@ -131,6 +131,7 @@ class LocalStorage(context: Context) {
                         else put("limit", JSONObject.NULL)
                         put("billingDay", card.billingDay)
                         put("dueDay", card.dueDay)
+                        card.dueDateOverride?.let { put("dueDateOverride", it) }
                         put("colorToken", card.colorToken.wireValue)
                         put("createdAt", card.createdAt)
                     },
@@ -279,6 +280,9 @@ class LocalStorage(context: Context) {
                     FinanceEngine.roundMoney(parsedLimit)
                 }
 
+                val rawDueOverride = cObj.optString("dueDateOverride", "").trim()
+                val dueDateOverride = rawDueOverride.takeIf { FinanceEngine.isValidCalendarDate(it) }
+
                 sanitizedCards.add(
                     CreditCard(
                         id = id,
@@ -287,6 +291,7 @@ class LocalStorage(context: Context) {
                         limit = limit,
                         billingDay = billingDay,
                         dueDay = dueDay,
+                        dueDateOverride = dueDateOverride,
                         colorToken = CardColorToken.fromWire(cObj.optString("colorToken", "teal")),
                         createdAt = cObj.optString("createdAt", "").ifBlank { nowIso },
                     ),

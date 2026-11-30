@@ -7,6 +7,8 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
@@ -29,6 +31,8 @@ import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.CircularProgressIndicator
@@ -54,6 +58,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -109,8 +115,12 @@ class MainActivity : FragmentActivity() {
             val state by viewModel.uiState.collectAsState()
             val locked by isAppLocked
             val lockErr by lockError
+            var hideBalances by remember { mutableStateOf(false) }
 
-            CardLedgerTheme(themeMode = state.settings.theme) {
+            CardLedgerTheme(
+                themeMode = state.settings.theme,
+                hideBalances = hideBalances,
+            ) {
                 val systemDark = isSystemInDarkTheme()
                 val useDark = when (state.settings.theme) {
                     ThemeMode.DARK -> true
@@ -137,6 +147,8 @@ class MainActivity : FragmentActivity() {
                     CardLedgerAppContent(
                         viewModel = viewModel,
                         activity = this@MainActivity,
+                        hideBalances = hideBalances,
+                        onToggleHideBalances = { hideBalances = !hideBalances },
                         onToggleBiometric = { requestedEnable, showMessage ->
                             handleToggleBiometricLock(requestedEnable, showMessage)
                         },
@@ -223,11 +235,14 @@ class MainActivity : FragmentActivity() {
 private fun CardLedgerAppContent(
     viewModel: CardLedgerViewModel,
     activity: FragmentActivity,
+    hideBalances: Boolean,
+    onToggleHideBalances: () -> Unit,
     onToggleBiometric: (Boolean, (String) -> Unit) -> Unit,
 ) {
     val state by viewModel.uiState.collectAsState()
     val extras = LocalCardLedgerColors.current
     val cs = MaterialTheme.colorScheme
+    val haptics = LocalHapticFeedback.current
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
 
@@ -337,22 +352,46 @@ private fun CardLedgerAppContent(
                     )
                 }
 
-                IconButton(
-                    onClick = {
-                        val nextTheme = if (extras.isDark) ThemeMode.LIGHT else ThemeMode.DARK
-                        viewModel.updateTheme(nextTheme)
-                    },
-                    modifier = Modifier
-                        .size(40.dp)
-                        .clip(CircleShape)
-                        .background(extras.surfaceHigh),
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Icon(
-                        imageVector = if (extras.isDark) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
-                        contentDescription = "Toggle theme",
-                        tint = cs.onSurface,
-                        modifier = Modifier.size(20.dp),
-                    )
+                    IconButton(
+                        onClick = {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onToggleHideBalances()
+                        },
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(CircleShape)
+                            .background(if (hideBalances) cs.primaryContainer else extras.surfaceHigh),
+                    ) {
+                        Icon(
+                            imageVector = if (hideBalances) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                            contentDescription = if (hideBalances) "Show balances" else "Hide balances",
+                            tint = if (hideBalances) cs.onPrimaryContainer else cs.onSurface,
+                            modifier = Modifier.size(19.dp),
+                        )
+                    }
+
+                    IconButton(
+                        onClick = {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            val nextTheme = if (extras.isDark) ThemeMode.LIGHT else ThemeMode.DARK
+                            viewModel.updateTheme(nextTheme)
+                        },
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(CircleShape)
+                            .background(extras.surfaceHigh),
+                    ) {
+                        Icon(
+                            imageVector = if (extras.isDark) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
+                            contentDescription = "Toggle theme",
+                            tint = cs.onSurface,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
                 }
             }
         },
@@ -393,7 +432,12 @@ private fun CardLedgerAppContent(
                     }
                     NavigationBarItem(
                         selected = selected,
-                        onClick = { activeTab = tab },
+                        onClick = {
+                            if (activeTab != tab) {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                activeTab = tab
+                            }
+                        },
                         icon = {
                             if (tab == NavTab.BILLS && unpaidBillCount > 0) {
                                 BadgedBox(
@@ -420,7 +464,12 @@ private fun CardLedgerAppContent(
                 .fillMaxSize()
                 .padding(innerPadding),
         ) {
-            when (activeTab) {
+            Crossfade(
+                targetState = activeTab,
+                animationSpec = tween(durationMillis = 180),
+                label = "tab-transition",
+            ) { currentTab ->
+                when (currentTab) {
                 NavTab.DASHBOARD -> DashboardScreen(
                     settings = state.settings,
                     summary = state.summary,
@@ -532,6 +581,7 @@ private fun CardLedgerAppContent(
                     onRequestLoadSample = { confirmLoadSample = true },
                     onRequestResetAll = { confirmResetAll = true },
                 )
+                }
             }
         }
     }
@@ -551,6 +601,7 @@ private fun CardLedgerAppContent(
                 txPreset = null
             },
             onSave = { input ->
+                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                 viewModel.saveTransaction(input)
                 showTxSheet = false
                 val wasEdit = editingTx != null
