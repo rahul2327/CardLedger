@@ -119,11 +119,12 @@ class MainActivity : FragmentActivity() {
 
             CardLedgerTheme(
                 themeMode = state.settings.theme,
+                themePalette = state.settings.themePalette,
                 hideBalances = hideBalances,
             ) {
                 val systemDark = isSystemInDarkTheme()
                 val useDark = when (state.settings.theme) {
-                    ThemeMode.DARK -> true
+                    ThemeMode.DARK, ThemeMode.AMOLED -> true
                     ThemeMode.LIGHT -> false
                     ThemeMode.SYSTEM -> systemDark
                 }
@@ -564,6 +565,10 @@ private fun CardLedgerAppContent(
                     transactionCount = state.transactions.size,
                     biometricAvailable = biometricAvailable,
                     onChangeTheme = { viewModel.updateTheme(it) },
+                    onChangeThemePalette = { palette ->
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        viewModel.updateThemePalette(palette)
+                    },
                     onToggleBiometricLock = { enabled ->
                         onToggleBiometric(enabled) { msg -> showToast(msg) }
                     },

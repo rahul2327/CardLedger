@@ -20,11 +20,31 @@ enum class CurrencyCode(
 enum class ThemeMode(val wireValue: String, val label: String) {
     LIGHT("light", "Light"),
     DARK("dark", "Dark"),
+    AMOLED("amoled", "AMOLED"),
     SYSTEM("system", "System");
 
     companion object {
         fun fromWire(raw: String?): ThemeMode =
             entries.firstOrNull { it.wireValue.equals(raw, ignoreCase = true) } ?: DARK
+    }
+}
+
+enum class AppThemePalette(
+    val wireValue: String,
+    val label: String,
+    val lightSwatch: Long,
+    val darkSwatch: Long,
+) {
+    OCEAN("ocean", "Ocean Blue", 0xFF0B57D0, 0xFFA8C7FA),
+    DYNAMIC("dynamic", "Wallpaper", 0xFF3F6296, 0xFF9AC5FF),
+    EMERALD("emerald", "Emerald", 0xFF0F6D48, 0xFF7ADBB0),
+    AMETHYST("amethyst", "Amethyst", 0xFF6750A4, 0xFFD0BCFF),
+    SUNSET("sunset", "Warm Amber", 0xFF9A5B00, 0xFFF6BE6A),
+    ROSE("rose", "Rose", 0xFFA63458, 0xFFFFB1C4);
+
+    companion object {
+        fun fromWire(raw: String?): AppThemePalette =
+            entries.firstOrNull { it.wireValue.equals(raw, ignoreCase = true) } ?: OCEAN
     }
 }
 
@@ -126,6 +146,7 @@ data class AppSettings(
     val bankAccounts: List<BankAccount>,
     val currency: CurrencyCode = CurrencyCode.INR,
     val theme: ThemeMode = ThemeMode.DARK,
+    val themePalette: AppThemePalette = AppThemePalette.OCEAN,
     val biometricLockEnabled: Boolean = false,
 )
 

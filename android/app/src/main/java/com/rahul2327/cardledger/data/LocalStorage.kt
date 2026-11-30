@@ -3,6 +3,7 @@ package com.rahul2327.cardledger.data
 import android.content.Context
 import com.rahul2327.cardledger.domain.FinanceEngine
 import com.rahul2327.cardledger.model.AppSettings
+import com.rahul2327.cardledger.model.AppThemePalette
 import com.rahul2327.cardledger.model.BackupPayload
 import com.rahul2327.cardledger.model.BankAccount
 import com.rahul2327.cardledger.model.CardColorToken
@@ -117,6 +118,7 @@ class LocalStorage(context: Context) {
                 put("bankAccounts", accountsJson)
                 put("currency", settings.currency.code)
                 put("theme", settings.theme.wireValue)
+                put("themePalette", settings.themePalette.wireValue)
                 put("biometricLockEnabled", settings.biometricLockEnabled)
             }
 
@@ -187,6 +189,7 @@ class LocalStorage(context: Context) {
             val bankUpdatedAt = sObj.optString("bankUpdatedAt", "").ifBlank { nowIso }
             val currency = CurrencyCode.fromCode(sObj.optString("currency", "INR"))
             val theme = ThemeMode.fromWire(sObj.optString("theme", "dark"))
+            val themePalette = AppThemePalette.fromWire(sObj.optString("themePalette", "ocean"))
             val biometricLock = sObj.optBoolean("biometricLockEnabled", false)
 
             val sanitizedAccounts = mutableListOf<BankAccount>()
@@ -244,6 +247,7 @@ class LocalStorage(context: Context) {
                 bankAccounts = finalAccounts,
                 currency = currency,
                 theme = theme,
+                themePalette = themePalette,
                 biometricLockEnabled = biometricLock,
             )
 

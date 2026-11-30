@@ -1,5 +1,6 @@
 package com.rahul2327.cardledger.ui.screens
 
+import android.os.Build
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -15,10 +16,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountBalance
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.DeleteForever
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Fingerprint
@@ -37,20 +40,24 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.rahul2327.cardledger.domain.FinanceEngine
 import com.rahul2327.cardledger.model.AppSettings
+import com.rahul2327.cardledger.model.AppThemePalette
 import com.rahul2327.cardledger.model.CurrencyCode
 import com.rahul2327.cardledger.model.ThemeMode
 import com.rahul2327.cardledger.ui.components.LedgerCard
 import com.rahul2327.cardledger.ui.components.moneyText
 import com.rahul2327.cardledger.ui.theme.LocalCardLedgerColors
 import com.rahul2327.cardledger.ui.theme.MonoFontFamily
+import com.rahul2327.cardledger.ui.theme.previewColor
 
 @Composable
 fun SettingsScreen(
@@ -59,6 +66,7 @@ fun SettingsScreen(
     transactionCount: Int,
     biometricAvailable: Boolean,
     onChangeTheme: (ThemeMode) -> Unit,
+    onChangeThemePalette: (AppThemePalette) -> Unit,
     onToggleBiometricLock: (Boolean) -> Unit,
     onManageBankAccounts: () -> Unit,
     onChangeCurrency: (CurrencyCode) -> Unit,
@@ -70,12 +78,16 @@ fun SettingsScreen(
     val extras = LocalCardLedgerColors.current
     val cs = MaterialTheme.colorScheme
     val currency = settings.currency
+    val supportsDynamicColor = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    val availablePalettes = remember(supportsDynamicColor) {
+        AppThemePalette.entries.filter { it != AppThemePalette.DYNAMIC || supportsDynamicColor }
+    }
 
     LazyColumn(
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 112.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        // Appearance
+        // Appearance (Mode + Color Themes)
         item {
             LedgerCard {
                 Row(
@@ -84,14 +96,14 @@ fun SettingsScreen(
                 ) {
                     Icon(Icons.Rounded.Palette, contentDescription = null, tint = cs.primary, modifier = Modifier.size(20.dp))
                     Column {
-                        Text("Appearance", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = cs.onSurface)
-                        Text("Choose Light, Dark, or follow Android System", fontSize = 12.sp, color = cs.onSurfaceVariant)
+                        Text("Appearance & Themes", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = cs.onSurface)
+                        Text("Choose mode (including pure black AMOLED) & color palette", fontSize = 12.sp, color = cs.onSurfaceVariant)
                     }
                 }
                 Spacer(modifier = Modifier.height(12.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     ThemeMode.entries.forEach { mode ->
                         val active = settings.theme == mode
@@ -107,15 +119,99 @@ fun SettingsScreen(
                             ),
                         ) {
                             Box(
-                                modifier = Modifier.padding(vertical = 10.dp),
+                                modifier = Modifier.padding(vertical = 9.dp),
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Text(
                                     text = mode.label,
-                                    fontSize = 13.sp,
+                                    fontSize = 12.sp,
                                     fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
                                     color = if (active) cs.onPrimaryContainer else cs.onSurfaceVariant,
+                                    maxLines = 1,
                                 )
+                            }
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(14.dp))
+                HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.45f))
+                Spacer(modifier = Modifier.height(12.dp))
+
+                Text(
+                    text = "Color Theme",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = cs.onSurfaceVariant,
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    availablePalettes.chunked(2).forEach { pair ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            pair.forEach { palette ->
+                                val active = settings.themePalette == palette
+                                val swatch = if (palette == AppThemePalette.DYNAMIC) {
+                                    cs.primary
+                                } else {
+                                    palette.previewColor(extras.isDark)
+                                }
+                                Surface(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clickable { onChangeThemePalette(palette) },
+                                    shape = RoundedCornerShape(16.dp),
+                                    color = if (active) cs.primaryContainer else extras.surfaceHigh,
+                                    border = BorderStroke(
+                                        width = if (active) 1.5.dp else 1.dp,
+                                        color = if (active) cs.primary else cs.outlineVariant.copy(alpha = 0.5f),
+                                    ),
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(22.dp)
+                                                .clip(CircleShape)
+                                                .background(swatch),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            if (active) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.Check,
+                                                    contentDescription = null,
+                                                    tint = if (extras.isDark) Color(0xFF131314) else Color.White,
+                                                    modifier = Modifier.size(14.dp),
+                                                )
+                                            }
+                                        }
+                                        Column {
+                                            Text(
+                                                text = palette.label,
+                                                fontSize = 13.sp,
+                                                fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                                                color = if (active) cs.onPrimaryContainer else cs.onSurface,
+                                                maxLines = 1,
+                                            )
+                                            if (palette == AppThemePalette.DYNAMIC) {
+                                                Text(
+                                                    text = "Material You",
+                                                    fontSize = 10.sp,
+                                                    color = if (active) cs.onPrimaryContainer.copy(alpha = 0.8f) else cs.onSurfaceVariant,
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            if (pair.size == 1) {
+                                Spacer(modifier = Modifier.weight(1f))
                             }
                         }
                     }
@@ -402,7 +498,7 @@ fun SettingsScreen(
                         )
                         Spacer(modifier = Modifier.height(6.dp))
                         Text(
-                            text = "CardLedger v2.1.0 · Native Android",
+                            text = "CardLedger v2.2.0 · Native Android",
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Medium,
                             color = cs.onSurfaceVariant.copy(alpha = 0.8f),

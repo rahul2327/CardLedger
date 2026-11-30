@@ -7,6 +7,7 @@ import com.rahul2327.cardledger.data.BackupValidationResult
 import com.rahul2327.cardledger.data.LocalStorage
 import com.rahul2327.cardledger.domain.FinanceEngine
 import com.rahul2327.cardledger.model.AppSettings
+import com.rahul2327.cardledger.model.AppThemePalette
 import com.rahul2327.cardledger.model.BankAccount
 import com.rahul2327.cardledger.model.BankAccountInput
 import com.rahul2327.cardledger.model.CardInput
@@ -156,6 +157,11 @@ class CardLedgerViewModel(application: Application) : AndroidViewModel(applicati
     fun updateTheme(theme: ThemeMode) {
         val state = _uiState.value
         commitAndPersist(state.settings.copy(theme = theme), state.cards, state.transactions)
+    }
+
+    fun updateThemePalette(palette: AppThemePalette) {
+        val state = _uiState.value
+        commitAndPersist(state.settings.copy(themePalette = palette), state.cards, state.transactions)
     }
 
     fun updateCurrency(currency: CurrencyCode) {
@@ -368,9 +374,16 @@ class CardLedgerViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     fun loadSampleData() {
-        val currentTheme = _uiState.value.settings.theme
-        val (settings, cards, transactions) = FinanceEngine.createSampleDataset(currentTheme)
-        commitAndPersist(settings, cards, transactions)
+        val current = _uiState.value.settings
+        val (settings, cards, transactions) = FinanceEngine.createSampleDataset(current.theme)
+        commitAndPersist(
+            settings.copy(
+                themePalette = current.themePalette,
+                biometricLockEnabled = current.biometricLockEnabled,
+            ),
+            cards,
+            transactions,
+        )
     }
 
     fun clearAllData() {
@@ -378,6 +391,9 @@ class CardLedgerViewModel(application: Application) : AndroidViewModel(applicati
         val reset = FinanceEngine.createDefaultSettings(
             currency = current.currency,
             theme = current.theme,
+        ).copy(
+            themePalette = current.themePalette,
+            biometricLockEnabled = current.biometricLockEnabled,
         )
         commitAndPersist(reset, emptyList(), emptyList())
     }
