@@ -277,6 +277,7 @@ object FinanceEngine {
         var billedAmount: Double = 0.0,
         var transactionCount: Int = 0,
         var paidAmount: Double = 0.0,
+        var otherShareAmount: Double = 0.0,
     )
 
     fun computeCardSummary(
@@ -300,6 +301,14 @@ object FinanceEngine {
         val currentOutstanding = max(0.0, roundMoney(totalSpend - totalCardCredits))
         val creditSurplus = max(0.0, roundMoney(totalCardCredits - totalSpend))
 
+        // Unsettled spends made by someone else: remain in card bill/outstanding,
+        // but are excluded from your personal final calculation.
+        val rawUnsettledOtherSpend = roundMoney(
+            spendTxs.filter { it.paidByOther && !it.reimbursed }.sumOf { it.amount },
+        )
+        val otherShareOutstanding = min(currentOutstanding, rawUnsettledOtherSpend)
+        val personalOutstanding = max(0.0, roundMoney(currentOutstanding - otherShareOutstanding))
+
         val openCycleWin = getCurrentOpenCycleWindow(today, card.billingDay, card.dueDay)
         val openParts = parseDateParts(openCycleWin.statementDate)
         val (ly, lm) = shiftYearMonth(openParts.year, openParts.month, -1)
@@ -321,6 +330,9 @@ object FinanceEngine {
             val entry = ensureCycle(win)
             entry.billedAmount = roundMoney(entry.billedAmount + tx.amount)
             entry.transactionCount += 1
+            if (tx.paidByOther && !tx.reimbursed) {
+                entry.otherShareAmount = roundMoney(entry.otherShareAmount + tx.amount)
+            }
         }
 
         val chronologicalCycles = cycleMap.values.sortedBy { it.window.statementDate }
@@ -377,6 +389,7 @@ object FinanceEngine {
                 remainingAmount = remaining,
                 status = status,
                 transactionCount = entry.transactionCount,
+                otherShareAmount = min(remaining, entry.otherShareAmount),
             )
         }
 
@@ -470,6 +483,8 @@ object FinanceEngine {
             totalPayments = totalPayments,
             totalCashback = totalCashback,
             currentOutstanding = currentOutstanding,
+            otherShareOutstanding = otherShareOutstanding,
+            personalOutstanding = personalOutstanding,
             creditSurplus = creditSurplus,
             remainingLimit = remainingLimit,
             utilizationPercent = utilizationPercent,
@@ -496,6 +511,8 @@ object FinanceEngine {
     ): DashboardSummary {
         val cardSummaries = cards.map { computeCardSummary(it, transactions, today) }
         val totalCCOutstanding = roundMoney(cardSummaries.sumOf { it.currentOutstanding })
+        val totalOtherShareOutstanding = roundMoney(cardSummaries.sumOf { it.otherShareOutstanding })
+        val personalCCOutstanding = max(0.0, roundMoney(totalCCOutstanding - totalOtherShareOutstanding))
         val upcomingCCBills = roundMoney(cardSummaries.sumOf { it.upcomingBillAmount })
         val currentUnbilledTotal = roundMoney(cardSummaries.sumOf { it.currentUnbilledAmount })
         val totalCashback = roundMoney(cardSummaries.sumOf { it.totalCashback })
@@ -503,7 +520,25 @@ object FinanceEngine {
             transactions.filter { it.type == TransactionType.BANK_SPEND }.sumOf { it.amount },
         )
         val totalBankBalance = getTotalBankBalance(settings)
-        val balanceAfterCCPayments = roundMoney(totalBankBalance - totalCCOutstanding)
+        // Final calculation deducts only your personal CC liability (excluding unsettled spends made by others)
+        val balanceAfterCCPayments = roundMoney(totalBankBalance - personalCCOutstanding)
+
+        val currentMonthKey = today.take(7)
+        val thisMonthCardSpends = transactions.filter {
+            it.type == TransactionType.SPEND && it.date.take(7) == currentMonthKey
+        }
+        val currentMonthCardSpend = roundMoney(
+            thisMonthCardSpends.filter { !it.paidByOther }.sumOf { it.amount },
+        )
+        val currentMonthOtherSpend = roundMoney(
+            thisMonthCardSpends.filter { it.paidByOther }.sumOf { it.amount },
+        )
+        val budgetLimit = settings.monthlyCardBudget?.takeIf { it.isFinite() && it > 0.0 }?.let { roundMoney(it) }
+        val budgetPercent = if (budgetLimit != null && budgetLimit > 0.0) {
+            min(999.0, round((currentMonthCardSpend / budgetLimit) * 1000.0) / 10.0)
+        } else {
+            null
+        }
 
         val upcomingDueBills = mutableListOf<UpcomingBillItem>()
         for (cs in cardSummaries) {
@@ -524,11 +559,17 @@ object FinanceEngine {
         return DashboardSummary(
             bankBalance = totalBankBalance,
             totalCCOutstanding = totalCCOutstanding,
+            totalOtherShareOutstanding = totalOtherShareOutstanding,
+            personalCCOutstanding = personalCCOutstanding,
             upcomingCCBills = upcomingCCBills,
             currentUnbilledTotal = currentUnbilledTotal,
             balanceAfterCCPayments = balanceAfterCCPayments,
             totalCashback = totalCashback,
             totalBankSpend = totalBankSpend,
+            currentMonthCardSpend = currentMonthCardSpend,
+            currentMonthOtherSpend = currentMonthOtherSpend,
+            monthlyBudgetLimit = budgetLimit,
+            monthlyBudgetPercent = budgetPercent,
             cardSummaries = cardSummaries,
             upcomingDueBills = upcomingDueBills,
         )

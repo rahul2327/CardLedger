@@ -148,6 +148,7 @@ data class AppSettings(
     val theme: ThemeMode = ThemeMode.DARK,
     val themePalette: AppThemePalette = AppThemePalette.OCEAN,
     val biometricLockEnabled: Boolean = false,
+    val monthlyCardBudget: Double? = null,
 )
 
 data class CreditCard(
@@ -174,6 +175,9 @@ data class Transaction(
     val deductFromBank: Boolean? = null,
     val bankAccountId: String? = null,
     val cashbackDestination: CashbackDestination? = null,
+    val paidByOther: Boolean = false,
+    val otherPersonName: String? = null,
+    val reimbursed: Boolean = false,
     val createdAt: String,
     val updatedAt: String,
 )
@@ -197,6 +201,7 @@ data class BillingStatement(
     val remainingAmount: Double,
     val status: PaymentStatus,
     val transactionCount: Int,
+    val otherShareAmount: Double = 0.0,
 )
 
 data class CardSummary(
@@ -205,6 +210,8 @@ data class CardSummary(
     val totalPayments: Double,
     val totalCashback: Double,
     val currentOutstanding: Double,
+    val otherShareOutstanding: Double = 0.0,
+    val personalOutstanding: Double = currentOutstanding,
     val creditSurplus: Double,
     val remainingLimit: Double?,
     val utilizationPercent: Double?,
@@ -228,11 +235,17 @@ data class UpcomingBillItem(
 data class DashboardSummary(
     val bankBalance: Double,
     val totalCCOutstanding: Double,
+    val totalOtherShareOutstanding: Double = 0.0,
+    val personalCCOutstanding: Double = totalCCOutstanding,
     val upcomingCCBills: Double,
     val currentUnbilledTotal: Double,
     val balanceAfterCCPayments: Double,
     val totalCashback: Double,
     val totalBankSpend: Double,
+    val currentMonthCardSpend: Double = 0.0,
+    val currentMonthOtherSpend: Double = 0.0,
+    val monthlyBudgetLimit: Double? = null,
+    val monthlyBudgetPercent: Double? = null,
     val cardSummaries: List<CardSummary>,
     val upcomingDueBills: List<UpcomingBillItem>,
 )
@@ -275,6 +288,9 @@ data class TransactionInput(
     val deductFromBank: Boolean? = null,
     val bankAccountId: String? = null,
     val cashbackDestination: CashbackDestination? = null,
+    val paidByOther: Boolean = false,
+    val otherPersonName: String? = null,
+    val reimbursed: Boolean = false,
 )
 
 data class TransactionModalPreset(

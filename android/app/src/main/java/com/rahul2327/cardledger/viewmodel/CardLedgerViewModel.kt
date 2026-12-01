@@ -178,6 +178,17 @@ class CardLedgerViewModel(application: Application) : AndroidViewModel(applicati
         )
     }
 
+    fun updateMonthlyCardBudget(limit: Double?) {
+        val state = _uiState.value
+        val sanitized = limit?.takeIf { it.isFinite() && it > 0.0 && it <= FinanceEngine.MAX_AMOUNT }
+            ?.let { FinanceEngine.roundMoney(it) }
+        commitAndPersist(
+            state.settings.copy(monthlyCardBudget = sanitized),
+            state.cards,
+            state.transactions,
+        )
+    }
+
     fun saveCard(input: CardInput): CreditCard {
         val state = _uiState.value
         val nowIso = FinanceEngine.nowIsoString()
@@ -239,6 +250,7 @@ class CardLedgerViewModel(application: Application) : AndroidViewModel(applicati
             else -> null
         }
 
+        val isPaidByOther = input.type == TransactionType.SPEND && input.paidByOther
         val trimmedDesc = input.description.trim().take(120)
         val record = Transaction(
             id = existing?.id ?: newId("tx"),
@@ -264,6 +276,9 @@ class CardLedgerViewModel(application: Application) : AndroidViewModel(applicati
             deductFromBank = effectiveDeduct,
             bankAccountId = resolvedBankId,
             cashbackDestination = cashbackDest,
+            paidByOther = isPaidByOther,
+            otherPersonName = if (isPaidByOther) input.otherPersonName?.trim()?.take(40)?.ifEmpty { null } else null,
+            reimbursed = isPaidByOther && input.reimbursed,
             createdAt = existing?.createdAt ?: nowIso,
             updatedAt = nowIso,
         )

@@ -412,10 +412,12 @@ fun CardsScreen(
                     MetricTile(
                         label = "Outstanding",
                         value = moneyText(activeSummary.currentOutstanding, currency),
-                        sub = if (activeSummary.creditSurplus > 0.0) {
-                            "Credit +${moneyText(activeSummary.creditSurplus, currency)}"
-                        } else {
-                            "Total due"
+                        sub = when {
+                            activeSummary.otherShareOutstanding > 0.0 ->
+                                "Yours ${moneyText(activeSummary.personalOutstanding, currency)}"
+                            activeSummary.creditSurplus > 0.0 ->
+                                "Credit +${moneyText(activeSummary.creditSurplus, currency)}"
+                            else -> "Total due"
                         },
                         modifier = Modifier.weight(1f),
                     )
@@ -444,6 +446,23 @@ fun CardsScreen(
                         valueColor = if (activeSummary.totalCashback > 0.0) extras.success else cs.onSurface,
                         modifier = Modifier.weight(1f),
                     )
+                }
+
+                if (activeSummary.otherShareOutstanding > 0.0) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = cs.tertiaryContainer.copy(alpha = 0.45f),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            text = "Includes ${moneyText(activeSummary.otherShareOutstanding, currency)} marked as someone else's spend (kept in bill, excluded from your final balance)",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = cs.onTertiaryContainer,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        )
+                    }
                 }
 
                 if (card.limit != null && card.limit > 0.0 && utilPct != null) {
@@ -550,6 +569,14 @@ fun CardsScreen(
                                         fontSize = 12.sp,
                                         color = cs.onSurfaceVariant,
                                     )
+                                    if (stmt.otherShareAmount > 0.0) {
+                                        Text(
+                                            text = "Includes ${moneyText(stmt.otherShareAmount, currency)} others' share",
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            color = cs.tertiary,
+                                        )
+                                    }
                                 }
                                 Column(horizontalAlignment = Alignment.End) {
                                     Text(

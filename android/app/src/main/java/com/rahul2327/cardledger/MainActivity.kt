@@ -77,6 +77,7 @@ import com.rahul2327.cardledger.model.Transaction
 import com.rahul2327.cardledger.model.TransactionModalPreset
 import com.rahul2327.cardledger.ui.modals.AppLockScreen
 import com.rahul2327.cardledger.ui.modals.BankAccountsSheet
+import com.rahul2327.cardledger.ui.modals.BudgetLimitSheet
 import com.rahul2327.cardledger.ui.modals.CardFormSheet
 import com.rahul2327.cardledger.ui.modals.DeleteCardDialog
 import com.rahul2327.cardledger.ui.modals.DeleteTransactionDialog
@@ -259,6 +260,7 @@ private fun CardLedgerAppContent(
 
     // Modal state
     var showBankSheet by remember { mutableStateOf(false) }
+    var showBudgetSheet by remember { mutableStateOf(false) }
     var showCardSheet by remember { mutableStateOf(false) }
     var editingCard by remember { mutableStateOf<CreditCard?>(null) }
     var showTxSheet by remember { mutableStateOf(false) }
@@ -482,6 +484,7 @@ private fun CardLedgerAppContent(
                         activeTab = NavTab.CARDS
                     },
                     onEditBankBalance = { showBankSheet = true },
+                    onEditBudgetLimit = { showBudgetSheet = true },
                     onAddCard = {
                         editingCard = null
                         showCardSheet = true
@@ -573,6 +576,7 @@ private fun CardLedgerAppContent(
                         onToggleBiometric(enabled) { msg -> showToast(msg) }
                     },
                     onManageBankAccounts = { showBankSheet = true },
+                    onEditBudgetLimit = { showBudgetSheet = true },
                     onChangeCurrency = {
                         viewModel.updateCurrency(it)
                         showToast("Currency updated to ${it.code}.")
@@ -640,7 +644,7 @@ private fun CardLedgerAppContent(
     if (showBankSheet) {
         BankAccountsSheet(
             settings = state.settings,
-            totalCCOutstanding = state.summary.totalCCOutstanding,
+            totalCCOutstanding = state.summary.personalCCOutstanding,
             onDismiss = { showBankSheet = false },
             onSaveAccount = { input ->
                 val saved = viewModel.saveBankAccount(input)
@@ -649,6 +653,28 @@ private fun CardLedgerAppContent(
             onDeleteAccount = { accountId ->
                 viewModel.deleteBankAccount(accountId)
                 showToast("Bank account removed.")
+            },
+        )
+    }
+
+    if (showBudgetSheet) {
+        BudgetLimitSheet(
+            currentLimit = state.settings.monthlyCardBudget,
+            currentMonthSpend = state.summary.currentMonthCardSpend,
+            currentMonthOtherSpend = state.summary.currentMonthOtherSpend,
+            currency = state.settings.currency,
+            onDismiss = { showBudgetSheet = false },
+            onSave = { limit ->
+                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                viewModel.updateMonthlyCardBudget(limit)
+                showBudgetSheet = false
+                showToast(
+                    if (limit != null) {
+                        "Monthly budget set to ${FinanceEngine.formatMoney(limit, state.settings.currency)}."
+                    } else {
+                        "Monthly budget limit removed."
+                    },
+                )
             },
         )
     }

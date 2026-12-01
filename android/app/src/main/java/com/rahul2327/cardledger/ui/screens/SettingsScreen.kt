@@ -28,6 +28,7 @@ import androidx.compose.material.icons.rounded.Fingerprint
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Security
+import androidx.compose.material.icons.rounded.TrackChanges
 import androidx.compose.material.icons.rounded.Upload
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -69,6 +70,7 @@ fun SettingsScreen(
     onChangeThemePalette: (AppThemePalette) -> Unit,
     onToggleBiometricLock: (Boolean) -> Unit,
     onManageBankAccounts: () -> Unit,
+    onEditBudgetLimit: () -> Unit,
     onChangeCurrency: (CurrencyCode) -> Unit,
     onExportBackup: () -> Unit,
     onImportBackup: () -> Unit,
@@ -270,6 +272,60 @@ fun SettingsScreen(
                         onCheckedChange = { onToggleBiometricLock(it) },
                         enabled = biometricAvailable || settings.biometricLockEnabled,
                     )
+                }
+            }
+        }
+
+        // Monthly Card Budget Limit
+        item {
+            LedgerCard {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.TrackChanges,
+                            contentDescription = null,
+                            tint = cs.primary,
+                            modifier = Modifier.size(20.dp),
+                        )
+                        Column {
+                            Text(
+                                text = "Monthly Card Budget",
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = cs.onSurface,
+                            )
+                            val activeBudget = settings.monthlyCardBudget?.takeIf { it > 0.0 }
+                            val budgetSubtitle = if (activeBudget != null) {
+                                "Limit ${moneyText(activeBudget, currency)} · Alerts at 80%"
+                            } else {
+                                "Not set · Tap to track monthly card spend"
+                            }
+                            Text(
+                                text = budgetSubtitle,
+                                fontSize = 12.sp,
+                                color = cs.onSurfaceVariant,
+                            )
+                        }
+                    }
+                    FilledTonalButton(
+                        onClick = onEditBudgetLimit,
+                        shape = RoundedCornerShape(50),
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
+                        modifier = Modifier.height(36.dp),
+                    ) {
+                        Text(
+                            text = if (settings.monthlyCardBudget != null) "Edit" else "Set",
+                            fontSize = 13.sp,
+                        )
+                    }
                 }
             }
         }
@@ -498,7 +554,7 @@ fun SettingsScreen(
                         )
                         Spacer(modifier = Modifier.height(6.dp))
                         Text(
-                            text = "CardLedger v2.2.0 · Native Android",
+                            text = "CardLedger v2.3.0 · Native Android",
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Medium,
                             color = cs.onSurfaceVariant.copy(alpha = 0.8f),

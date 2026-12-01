@@ -29,6 +29,7 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.Group
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -174,21 +175,25 @@ fun TransactionRowItem(
     val isPayment = tx.type == TransactionType.PAYMENT
     val isBankSpend = tx.type == TransactionType.BANK_SPEND
     val isCashback = tx.type == TransactionType.CASHBACK
+    val isOtherSpend = tx.type == TransactionType.SPEND && tx.paidByOther
 
     val iconBg = when {
         isPayment || isCashback -> extras.successContainer
         isBankSpend -> cs.secondaryContainer
+        isOtherSpend && !tx.reimbursed -> cs.tertiaryContainer
         else -> extras.surfaceHigh
     }
     val iconTint = when {
         isPayment || isCashback -> extras.onSuccessContainer
         isBankSpend -> cs.onSecondaryContainer
+        isOtherSpend && !tx.reimbursed -> cs.onTertiaryContainer
         else -> cs.onSurfaceVariant
     }
     val icon = when {
         isPayment -> Icons.Rounded.ArrowDownward
         isCashback -> Icons.Rounded.AutoAwesome
         isBankSpend -> Icons.Rounded.AccountBalance
+        isOtherSpend -> Icons.Rounded.Group
         else -> Icons.Rounded.ArrowUpward
     }
 
@@ -271,6 +276,18 @@ fun TransactionRowItem(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
+            if (isOtherSpend) {
+                val who = tx.otherPersonName?.takeIf { it.isNotBlank() } ?: "Someone else"
+                val statusNote = if (tx.reimbursed) "Settled" else "In bill · Excl. from your total"
+                Text(
+                    text = "$who · $statusNote",
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = if (tx.reimbursed) extras.success else cs.tertiary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
 
         Spacer(modifier = Modifier.width(8.dp))

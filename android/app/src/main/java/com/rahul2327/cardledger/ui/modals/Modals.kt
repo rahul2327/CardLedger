@@ -39,7 +39,9 @@ import androidx.compose.material.icons.rounded.CreditCard
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Fingerprint
+import androidx.compose.material.icons.rounded.Group
 import androidx.compose.material.icons.rounded.Payments
+import androidx.compose.material.icons.rounded.TrackChanges
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -178,6 +180,9 @@ fun TransactionFormSheet(
     var selectedCycleKey by remember {
         mutableStateOf(editingTx?.statementCycleKey ?: preset?.statementCycleKey ?: "")
     }
+    var paidByOther by remember { mutableStateOf(editingTx?.paidByOther == true) }
+    var otherPersonName by remember { mutableStateOf(editingTx?.otherPersonName ?: "") }
+    var reimbursed by remember { mutableStateOf(editingTx?.reimbursed == true) }
     var errorText by remember { mutableStateOf<String?>(null) }
 
     var cardMenuOpen by remember { mutableStateOf(false) }
@@ -612,6 +617,103 @@ fun TransactionFormSheet(
                 }
             }
 
+            // Reimbursable / Someone Else's Spend toggle (Card Spend only)
+            if (txType == TransactionType.SPEND) {
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = if (paidByOther) cs.tertiaryContainer.copy(alpha = 0.35f) else extras.surfaceLow,
+                    border = BorderStroke(
+                        1.dp,
+                        if (paidByOther) cs.tertiary.copy(alpha = 0.5f) else cs.outlineVariant.copy(alpha = 0.5f),
+                    ),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable { paidByOther = !paidByOther }
+                                .padding(vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Checkbox(
+                                checked = paidByOther,
+                                onCheckedChange = { paidByOther = it },
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Group,
+                                        contentDescription = null,
+                                        tint = if (paidByOther) cs.tertiary else cs.onSurfaceVariant,
+                                        modifier = Modifier.size(15.dp),
+                                    )
+                                    Text(
+                                        text = "Someone else's spend",
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = cs.onSurface,
+                                    )
+                                }
+                                Text(
+                                    text = "Keep in card bill, exclude from my final balance & budget",
+                                    fontSize = 11.sp,
+                                    color = cs.onSurfaceVariant,
+                                )
+                            }
+                        }
+
+                        if (paidByOther) {
+                            OutlinedTextField(
+                                value = otherPersonName,
+                                onValueChange = { otherPersonName = it },
+                                label = { Text("Who will pay back? (Optional)") },
+                                placeholder = { Text("e.g. Friend, Amit, Office") },
+                                singleLine = true,
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 4.dp),
+                            )
+
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .clickable { reimbursed = !reimbursed }
+                                    .padding(vertical = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Checkbox(
+                                    checked = reimbursed,
+                                    onCheckedChange = { reimbursed = it },
+                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "Already paid back / settled",
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = cs.onSurface,
+                                    )
+                                    Text(
+                                        text = "Mark settled once they reimburse you",
+                                        fontSize = 11.sp,
+                                        color = cs.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
             // Target Statement Picker (for Pay Bill or Statement Cashback)
             val showStatementPicker = selectedCardSummary != null &&
                 (txType == TransactionType.PAYMENT ||
@@ -826,6 +928,13 @@ fun TransactionFormSheet(
                                 },
                                 bankAccountId = selectedBank?.id,
                                 cashbackDestination = if (txType == TransactionType.CASHBACK) cashbackDest else null,
+                                paidByOther = txType == TransactionType.SPEND && paidByOther,
+                                otherPersonName = if (txType == TransactionType.SPEND && paidByOther) {
+                                    otherPersonName.trim().takeIf { it.isNotEmpty() }
+                                } else {
+                                    null
+                                },
+                                reimbursed = txType == TransactionType.SPEND && paidByOther && reimbursed,
                             ),
                         )
                     },
@@ -1745,3 +1854,247 @@ fun AppLockScreen(
         }
     }
 }
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+fun BudgetLimitSheet(
+    currentLimit: Double?,
+    currentMonthSpend: Double,
+    currentMonthOtherSpend: Double,
+    currency: CurrencyCode,
+    onDismiss: () -> Unit,
+    onSave: (Double?) -> Unit,
+) {
+    val extras = LocalCardLedgerColors.current
+    val cs = MaterialTheme.colorScheme
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+
+    var limitText by remember {
+        mutableStateOf(currentLimit?.takeIf { it > 0.0 }?.let { formatInputNumber(it) } ?: "")
+    }
+    var errorText by remember { mutableStateOf<String?>(null) }
+
+    val parsedLimit = limitText.trim().replace(",", "").toDoubleOrNull()
+    val presets = remember(currency) {
+        if (currency == CurrencyCode.INR) {
+            listOf(10_000.0, 20_000.0, 30_000.0, 50_000.0, 100_000.0)
+        } else {
+            listOf(500.0, 1_000.0, 2_000.0, 3_500.0, 5_000.0)
+        }
+    }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = extras.surfaceCard,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .imePadding()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(cs.primaryContainer),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.TrackChanges,
+                        contentDescription = null,
+                        tint = cs.onPrimaryContainer,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+                Column {
+                    Text(
+                        text = "Monthly Card Budget",
+                        fontSize = 20.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = cs.onSurface,
+                    )
+                    Text(
+                        text = "Track your monthly spending across all credit cards",
+                        fontSize = 12.sp,
+                        color = cs.onSurfaceVariant,
+                    )
+                }
+            }
+
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = extras.surfaceLow,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "This month's card spend",
+                            fontSize = 12.sp,
+                            color = cs.onSurfaceVariant,
+                        )
+                        Text(
+                            text = FinanceEngine.formatMoney(currentMonthSpend, currency),
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            fontFamily = MonoFontFamily,
+                            color = cs.onSurface,
+                        )
+                    }
+                    if (currentMonthOtherSpend > 0.0) {
+                        Text(
+                            text = "Excludes ${FinanceEngine.formatMoney(currentMonthOtherSpend, currency)} marked as someone else's spend",
+                            fontSize = 11.sp,
+                            color = cs.tertiary,
+                        )
+                    }
+                    if (parsedLimit != null && parsedLimit > 0.0) {
+                        val previewPct = FinanceEngine.roundMoney((currentMonthSpend / parsedLimit) * 100.0)
+                        val previewColor = when {
+                            previewPct >= 100.0 -> cs.error
+                            previewPct >= 80.0 -> cs.tertiary
+                            else -> extras.success
+                        }
+                        val statusLabel = when {
+                            previewPct >= 100.0 -> "Over limit by ${FinanceEngine.formatMoney(currentMonthSpend - parsedLimit, currency)}"
+                            previewPct >= 80.0 -> "Approaching limit (${previewPct.toInt()}% used)"
+                            else -> "${FinanceEngine.formatMoney(parsedLimit - currentMonthSpend, currency)} remaining (${previewPct.toInt()}% used)"
+                        }
+                        Text(
+                            text = statusLabel,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = previewColor,
+                        )
+                    }
+                }
+            }
+
+            OutlinedTextField(
+                value = limitText,
+                onValueChange = {
+                    limitText = it
+                    errorText = null
+                },
+                label = { Text("Monthly Limit (${currency.symbol})") },
+                placeholder = { Text("e.g. ${formatInputNumber(presets[1])}") },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                singleLine = true,
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier.fillMaxWidth(),
+            )
+
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    text = "Quick presets",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = cs.onSurfaceVariant,
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    presets.forEach { preset ->
+                        val selected = parsedLimit == preset
+                        Surface(
+                            modifier = Modifier.clickable {
+                                limitText = formatInputNumber(preset)
+                                errorText = null
+                            },
+                            shape = RoundedCornerShape(50),
+                            color = if (selected) cs.primaryContainer else extras.surfaceHigh,
+                            border = BorderStroke(
+                                1.dp,
+                                if (selected) cs.primary.copy(alpha = 0.5f) else cs.outlineVariant.copy(alpha = 0.5f),
+                            ),
+                        ) {
+                            Text(
+                                text = FinanceEngine.formatMoney(preset, currency),
+                                fontSize = 12.sp,
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                color = if (selected) cs.onPrimaryContainer else cs.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                            )
+                        }
+                    }
+                }
+            }
+
+            Text(
+                text = "You'll see an alert on the Dashboard once spending reaches 80% of this limit.",
+                fontSize = 12.sp,
+                color = cs.onSurfaceVariant,
+            )
+
+            if (errorText != null) {
+                Text(
+                    text = errorText!!,
+                    fontSize = 12.sp,
+                    color = cs.error,
+                )
+            }
+
+            if (currentLimit != null && currentLimit > 0.0) {
+                TextButton(
+                    onClick = { onSave(null) },
+                    modifier = Modifier.align(Alignment.Start),
+                ) {
+                    Text("Remove Monthly Limit", color = cs.error, fontSize = 13.sp)
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                OutlinedButton(
+                    onClick = onDismiss,
+                    shape = RoundedCornerShape(50),
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text("Cancel")
+                }
+                Button(
+                    onClick = {
+                        if (limitText.trim().isEmpty()) {
+                            onSave(null)
+                            return@Button
+                        }
+                        if (parsedLimit == null || parsedLimit <= 0.0 || parsedLimit > FinanceEngine.MAX_AMOUNT) {
+                            errorText = "Enter a valid budget greater than 0."
+                            return@Button
+                        }
+                        onSave(FinanceEngine.roundMoney(parsedLimit))
+                    },
+                    shape = RoundedCornerShape(50),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = cs.primaryContainer,
+                        contentColor = cs.onPrimaryContainer,
+                    ),
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text("Save Limit")
+                }
+            }
+        }
+    }
+}
+

@@ -62,6 +62,7 @@ private enum class HistoryTypeFilter(val label: String) {
     BANK_SPEND("Bank / UPI"),
     PAYMENT("Paid"),
     CASHBACK("Cashback"),
+    OTHERS("Others"),
 }
 
 private data class MonthGroup(
@@ -119,6 +120,7 @@ fun HistoryScreen(
                 HistoryTypeFilter.BANK_SPEND -> tx.type == TransactionType.BANK_SPEND
                 HistoryTypeFilter.PAYMENT -> tx.type == TransactionType.PAYMENT
                 HistoryTypeFilter.CASHBACK -> tx.type == TransactionType.CASHBACK
+                HistoryTypeFilter.OTHERS -> tx.type == TransactionType.SPEND && tx.paidByOther
             }
             if (!typeOk) return@filter false
 
@@ -134,10 +136,12 @@ fun HistoryScreen(
             val cardName = cardById[tx.cardId]?.name?.lowercase() ?: ""
             val bankName = settings.bankAccounts.firstOrNull { it.id == tx.bankAccountId }?.name?.lowercase() ?: ""
             val catName = FinanceEngine.resolveTransactionCategory(tx).label.lowercase()
+            val personName = tx.otherPersonName?.lowercase() ?: ""
             tx.description.lowercase().contains(q) ||
                 cardName.contains(q) ||
                 bankName.contains(q) ||
                 catName.contains(q) ||
+                personName.contains(q) ||
                 tx.date.contains(q)
         }
         if (newestFirst) list else list.reversed()

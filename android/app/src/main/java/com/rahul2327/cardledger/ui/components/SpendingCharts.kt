@@ -131,9 +131,20 @@ fun SpendingChartsSection(
 
     val filteredSpends = remember(transactions, rangeStartMonthKey) {
         transactions.filter { tx ->
-            (tx.type == TransactionType.SPEND || tx.type == TransactionType.BANK_SPEND) &&
+            ((tx.type == TransactionType.SPEND && !tx.paidByOther) || tx.type == TransactionType.BANK_SPEND) &&
                 (rangeStartMonthKey == null || tx.date.take(7) >= rangeStartMonthKey)
         }
+    }
+
+    val excludedOtherTotal = remember(transactions, rangeStartMonthKey) {
+        FinanceEngine.roundMoney(
+            transactions
+                .filter { tx ->
+                    tx.type == TransactionType.SPEND && tx.paidByOther &&
+                        (rangeStartMonthKey == null || tx.date.take(7) >= rangeStartMonthKey)
+                }
+                .sumOf { it.amount },
+        )
     }
 
     val cardSpendTotal = remember(filteredSpends) {
@@ -177,7 +188,12 @@ fun SpendingChartsSection(
         for (tx in transactions) {
             val key = tx.date.take(7)
             when (tx.type) {
-                TransactionType.SPEND, TransactionType.BANK_SPEND ->
+                TransactionType.SPEND -> {
+                    if (!tx.paidByOther) {
+                        spendMap[key] = FinanceEngine.roundMoney((spendMap[key] ?: 0.0) + tx.amount)
+                    }
+                }
+                TransactionType.BANK_SPEND ->
                     spendMap[key] = FinanceEngine.roundMoney((spendMap[key] ?: 0.0) + tx.amount)
                 TransactionType.PAYMENT ->
                     payMap[key] = FinanceEngine.roundMoney((payMap[key] ?: 0.0) + tx.amount)
@@ -266,7 +282,11 @@ fun SpendingChartsSection(
                     color = cs.onSurface,
                 )
                 Text(
-                    text = "Categories & monthly trends",
+                    text = if (excludedOtherTotal > 0.0) {
+                        "Your personal spending (excl. ${moneyText(excludedOtherTotal, currency)} others)"
+                    } else {
+                        "Categories & monthly trends"
+                    },
                     fontSize = 12.sp,
                     color = cs.onSurfaceVariant,
                 )

@@ -270,6 +270,15 @@ fun BillsScreen(
                                         fontSize = 12.sp,
                                         color = cs.onSurfaceVariant,
                                     )
+                                    if (item.statement.otherShareAmount > 0.0) {
+                                        val yourShare = maxOf(0.0, FinanceEngine.roundMoney(item.statement.remainingAmount - item.statement.otherShareAmount))
+                                        Text(
+                                            text = "Includes ${moneyText(item.statement.otherShareAmount, currency)} others · Yours ${moneyText(yourShare, currency)}",
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            color = cs.tertiary,
+                                        )
+                                    }
                                 }
                                 Column(horizontalAlignment = Alignment.End) {
                                     Text(
@@ -436,8 +445,14 @@ fun BillsScreen(
                                     fontWeight = FontWeight.Medium,
                                     color = cs.onSurface,
                                 )
+                                val dueLine = "Due ${FinanceEngine.formatShortDate(stmt.dueDate)}" +
+                                    if (stmt.otherShareAmount > 0.0) {
+                                        " · Others ${moneyText(stmt.otherShareAmount, currency)}"
+                                    } else {
+                                        ""
+                                    }
                                 Text(
-                                    text = "Due ${FinanceEngine.formatShortDate(stmt.dueDate)}",
+                                    text = dueLine,
                                     fontSize = 11.sp,
                                     color = cs.onSurfaceVariant,
                                 )

@@ -120,6 +120,9 @@ class LocalStorage(context: Context) {
                 put("theme", settings.theme.wireValue)
                 put("themePalette", settings.themePalette.wireValue)
                 put("biometricLockEnabled", settings.biometricLockEnabled)
+                if (settings.monthlyCardBudget != null && settings.monthlyCardBudget > 0.0) {
+                    put("monthlyCardBudget", FinanceEngine.roundMoney(settings.monthlyCardBudget))
+                }
             }
 
             val cardsJson = JSONArray()
@@ -155,6 +158,9 @@ class LocalStorage(context: Context) {
                         tx.deductFromBank?.let { put("deductFromBank", it) }
                         tx.bankAccountId?.let { put("bankAccountId", it) }
                         tx.cashbackDestination?.let { put("cashbackDestination", it.wireValue) }
+                        if (tx.paidByOther) put("paidByOther", true)
+                        tx.otherPersonName?.takeIf { it.isNotBlank() }?.let { put("otherPersonName", it) }
+                        if (tx.reimbursed) put("reimbursed", true)
                         put("createdAt", tx.createdAt)
                         put("updatedAt", tx.updatedAt)
                     },
@@ -238,6 +244,13 @@ class LocalStorage(context: Context) {
                 )
             }
 
+            val rawBudget = if (sObj.has("monthlyCardBudget") && !sObj.isNull("monthlyCardBudget")) {
+                val v = sObj.optDouble("monthlyCardBudget", Double.NaN)
+                if (v.isFinite() && v > 0.0 && v <= FinanceEngine.MAX_AMOUNT) FinanceEngine.roundMoney(v) else null
+            } else {
+                null
+            }
+
             val (totalBalance, summaryBankName, finalAccounts) =
                 FinanceEngine.buildBankSummaryFields(sanitizedAccounts, bankUpdatedAt)
             val sanitizedSettings = AppSettings(
@@ -249,6 +262,7 @@ class LocalStorage(context: Context) {
                 theme = theme,
                 themePalette = themePalette,
                 biometricLockEnabled = biometricLock,
+                monthlyCardBudget = rawBudget,
             )
 
             val cardIds = HashSet<String>()
@@ -376,6 +390,14 @@ class LocalStorage(context: Context) {
                     null
                 }
 
+                val paidByOther = type == TransactionType.SPEND && tObj.optBoolean("paidByOther", false)
+                val otherPersonName = if (paidByOther) {
+                    tObj.optString("otherPersonName", "").trim().take(40).ifEmpty { null }
+                } else {
+                    null
+                }
+                val reimbursed = paidByOther && tObj.optBoolean("reimbursed", false)
+
                 sanitizedTransactions.add(
                     Transaction(
                         id = id,
@@ -389,6 +411,9 @@ class LocalStorage(context: Context) {
                         deductFromBank = deductFromBank,
                         bankAccountId = bankAccountId,
                         cashbackDestination = cashbackDestination,
+                        paidByOther = paidByOther,
+                        otherPersonName = otherPersonName,
+                        reimbursed = reimbursed,
                         createdAt = tObj.optString("createdAt", "").ifBlank { nowIso },
                         updatedAt = tObj.optString("updatedAt", "").ifBlank { nowIso },
                     ),

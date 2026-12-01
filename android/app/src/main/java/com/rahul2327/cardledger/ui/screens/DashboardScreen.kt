@@ -34,6 +34,8 @@ import androidx.compose.material.icons.rounded.Event
 import androidx.compose.material.icons.rounded.Payments
 import androidx.compose.material.icons.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.TrackChanges
+import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
@@ -84,6 +86,7 @@ fun DashboardScreen(
     onNavigate: (NavTab) -> Unit,
     onSelectCardDetail: (String) -> Unit,
     onEditBankBalance: () -> Unit,
+    onEditBudgetLimit: () -> Unit,
     onAddCard: () -> Unit,
     onOpenTransactionModal: (TransactionModalPreset) -> Unit,
     onEditTransaction: (Transaction) -> Unit,
@@ -236,6 +239,15 @@ fun DashboardScreen(
                     fontSize = 12.sp,
                     color = cs.onSurfaceVariant,
                 )
+                if (summary.totalOtherShareOutstanding > 0.0) {
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = "Your share ${moneyText(summary.personalCCOutstanding, currency)} · Others ${moneyText(summary.totalOtherShareOutstanding, currency)}",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = cs.tertiary,
+                    )
+                }
                 if (summary.totalCashback > 0.0) {
                     Spacer(modifier = Modifier.height(4.dp))
                     Row(
@@ -347,12 +359,243 @@ fun DashboardScreen(
                             modifier = Modifier.size(15.dp),
                         )
                     }
+                    val balanceSubtitle = if (summary.totalOtherShareOutstanding > 0.0) {
+                        val personalStr = moneyText(summary.personalCCOutstanding, currency)
+                        val otherStr = moneyText(summary.totalOtherShareOutstanding, currency)
+                        if (isShortfall) {
+                            "Shortfall — your $personalStr share exceeds bank (excl. $otherStr others)"
+                        } else {
+                            "Bank minus your $personalStr share (excl. $otherStr others)"
+                        }
+                    } else {
+                        if (isShortfall) "Shortfall — CC dues exceed bank balance"
+                        else "Bank balance minus total CC dues"
+                    }
                     Text(
-                        text = if (isShortfall) "Shortfall — CC dues exceed bank balance"
-                        else "Bank balance minus total CC dues",
+                        text = balanceSubtitle,
                         fontSize = 12.sp,
                         color = contentColor.copy(alpha = 0.85f),
                     )
+                }
+            }
+        }
+
+        // 4b. Monthly Card Budget Tracker & Alert Card
+        item {
+            val budgetLimit = summary.monthlyBudgetLimit
+            val budgetPct = summary.monthlyBudgetPercent ?: 0.0
+            val isOverBudget = budgetLimit != null && budgetPct >= 100.0
+            val isApproachingBudget = budgetLimit != null && budgetPct >= 80.0 && !isOverBudget
+            val budgetBorderColor = when {
+                isOverBudget -> cs.error.copy(alpha = 0.5f)
+                isApproachingBudget -> cs.tertiary.copy(alpha = 0.5f)
+                else -> cs.outlineVariant.copy(alpha = 0.55f)
+            }
+            LedgerCard(borderColor = budgetBorderColor) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Row(
+                        modifier = Modifier.weight(1f),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.TrackChanges,
+                            contentDescription = null,
+                            tint = when {
+                                isOverBudget -> cs.error
+                                isApproachingBudget -> cs.tertiary
+                                else -> cs.primary
+                            },
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Column {
+                            Text(
+                                text = "Monthly Card Budget",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = cs.onSurface,
+                            )
+                            Text(
+                                text = "${FinanceEngine.formatMonthYearHeader(todayDate.take(7))} · All cards",
+                                fontSize = 11.sp,
+                                color = cs.onSurfaceVariant,
+                            )
+                        }
+                    }
+                    FilledTonalButton(
+                        onClick = onEditBudgetLimit,
+                        shape = RoundedCornerShape(50),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                        modifier = Modifier.height(32.dp),
+                    ) {
+                        Text(
+                            text = if (budgetLimit != null) "Edit" else "Set Limit",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(12.dp))
+
+                if (budgetLimit != null && budgetLimit > 0.0) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.Bottom,
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.Bottom,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Text(
+                                text = moneyText(summary.currentMonthCardSpend, currency),
+                                fontSize = 22.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                fontFamily = MonoFontFamily,
+                                color = when {
+                                    isOverBudget -> cs.error
+                                    isApproachingBudget -> cs.tertiary
+                                    else -> cs.onSurface
+                                },
+                            )
+                            Text(
+                                text = "/ ${moneyText(budgetLimit, currency)}",
+                                fontSize = 13.sp,
+                                fontFamily = MonoFontFamily,
+                                color = cs.onSurfaceVariant,
+                                modifier = Modifier.padding(bottom = 2.dp),
+                            )
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = when {
+                                isOverBudget -> cs.errorContainer
+                                isApproachingBudget -> cs.tertiaryContainer
+                                else -> extras.surfaceHigh
+                            },
+                        ) {
+                            Text(
+                                text = "${budgetPct.toInt()}%",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                fontFamily = MonoFontFamily,
+                                color = when {
+                                    isOverBudget -> cs.onErrorContainer
+                                    isApproachingBudget -> cs.onTertiaryContainer
+                                    else -> cs.onSurfaceVariant
+                                },
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(8.dp)
+                            .clip(RoundedCornerShape(50))
+                            .background(extras.surfaceHigh),
+                    ) {
+                        val barColor = when {
+                            isOverBudget -> cs.error
+                            isApproachingBudget -> cs.tertiary
+                            else -> cs.primary
+                        }
+                        val fillFraction = if (summary.currentMonthCardSpend > 0.0) {
+                            (budgetPct / 100.0).toFloat().coerceIn(0.03f, 1f)
+                        } else {
+                            0f
+                        }
+                        if (fillFraction > 0f) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth(fillFraction)
+                                    .fillMaxHeight()
+                                    .clip(RoundedCornerShape(50))
+                                    .background(barColor),
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    if (isOverBudget || isApproachingBudget) {
+                        val alertBg = if (isOverBudget) cs.errorContainer else cs.tertiaryContainer
+                        val alertFg = if (isOverBudget) cs.onErrorContainer else cs.onTertiaryContainer
+                        val alertText = if (isOverBudget) {
+                            "Monthly budget exceeded by ${moneyText(summary.currentMonthCardSpend - budgetLimit, currency)}"
+                        } else {
+                            "Approaching monthly limit — ${moneyText(budgetLimit - summary.currentMonthCardSpend, currency)} left"
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = alertBg,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.WarningAmber,
+                                    contentDescription = null,
+                                    tint = alertFg,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Text(
+                                    text = alertText,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = alertFg,
+                                )
+                            }
+                        }
+                    } else {
+                        Text(
+                            text = "${moneyText(budgetLimit - summary.currentMonthCardSpend, currency)} remaining this month",
+                            fontSize = 12.sp,
+                            color = cs.onSurfaceVariant,
+                        )
+                    }
+
+                    if (summary.currentMonthOtherSpend > 0.0) {
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = "Excludes ${moneyText(summary.currentMonthOtherSpend, currency)} marked as someone else's spend",
+                            fontSize = 11.sp,
+                            color = cs.tertiary,
+                        )
+                    }
+                } else {
+                    Text(
+                        text = moneyText(summary.currentMonthCardSpend, currency),
+                        fontSize = 22.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        fontFamily = MonoFontFamily,
+                        color = cs.onSurface,
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = "Spent across all cards this month · Set a limit for 80% alerts",
+                        fontSize = 12.sp,
+                        color = cs.onSurfaceVariant,
+                    )
+                    if (summary.currentMonthOtherSpend > 0.0) {
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = "Excludes ${moneyText(summary.currentMonthOtherSpend, currency)} paid by others",
+                            fontSize = 11.sp,
+                            color = cs.tertiary,
+                        )
+                    }
                 }
             }
         }
@@ -793,6 +1036,14 @@ fun DashboardScreen(
                                             fontSize = 12.sp,
                                             color = cs.onSurfaceVariant,
                                         )
+                                        if (item.statement.otherShareAmount > 0.0) {
+                                            Text(
+                                                text = "Includes ${moneyText(item.statement.otherShareAmount, currency)} others' share",
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.Medium,
+                                                color = cs.tertiary,
+                                            )
+                                        }
                                     }
                                     Column(horizontalAlignment = Alignment.End) {
                                         Text(
