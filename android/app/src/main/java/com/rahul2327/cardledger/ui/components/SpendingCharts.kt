@@ -195,6 +195,7 @@ fun SpendingChartsSection(
                 }
                 TransactionType.BANK_SPEND ->
                     spendMap[key] = FinanceEngine.roundMoney((spendMap[key] ?: 0.0) + tx.amount)
+                TransactionType.BANK_CREDIT -> Unit
                 TransactionType.PAYMENT ->
                     payMap[key] = FinanceEngine.roundMoney((payMap[key] ?: 0.0) + tx.amount)
                 TransactionType.CASHBACK ->

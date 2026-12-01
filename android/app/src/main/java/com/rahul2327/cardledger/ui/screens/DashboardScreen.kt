@@ -25,6 +25,7 @@ import androidx.compose.material.icons.rounded.AccountBalance
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.rounded.CallReceived
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.CreditCard
@@ -130,19 +131,46 @@ fun DashboardScreen(
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
-                    FilledTonalButton(
-                        onClick = onEditBankBalance,
-                        shape = RoundedCornerShape(50),
-                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
-                        modifier = Modifier.height(36.dp),
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Icon(Icons.Rounded.Edit, contentDescription = null, modifier = Modifier.size(14.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = if (settings.bankAccounts.size > 1) "Manage" else "Update",
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Medium,
-                        )
+                        if (settings.bankAccounts.isNotEmpty()) {
+                            FilledTonalButton(
+                                onClick = {
+                                    onOpenTransactionModal(TransactionModalPreset(type = TransactionType.BANK_CREDIT))
+                                },
+                                shape = RoundedCornerShape(50),
+                                colors = ButtonDefaults.filledTonalButtonColors(
+                                    containerColor = extras.successContainer,
+                                    contentColor = extras.onSuccessContainer,
+                                ),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                                modifier = Modifier.height(36.dp),
+                            ) {
+                                Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(14.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(
+                                    text = "Add",
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Medium,
+                                )
+                            }
+                        }
+                        FilledTonalButton(
+                            onClick = onEditBankBalance,
+                            shape = RoundedCornerShape(50),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                            modifier = Modifier.height(36.dp),
+                        ) {
+                            Icon(Icons.Rounded.Edit, contentDescription = null, modifier = Modifier.size(14.dp))
+                            Spacer(modifier = Modifier.width(5.dp))
+                            Text(
+                                text = if (settings.bankAccounts.size > 1) "Manage" else "Update",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Medium,
+                            )
+                        }
                     }
                 }
                 Spacer(modifier = Modifier.height(12.dp))
@@ -619,6 +647,15 @@ fun DashboardScreen(
                         }
                     }
                     if (settings.bankAccounts.isNotEmpty()) {
+                        item {
+                            QuickActionPill(
+                                label = "Add Money",
+                                icon = Icons.Rounded.CallReceived,
+                                onClick = {
+                                    onOpenTransactionModal(TransactionModalPreset(type = TransactionType.BANK_CREDIT))
+                                },
+                            )
+                        }
                         item {
                             QuickActionPill(
                                 label = "Bank / UPI",

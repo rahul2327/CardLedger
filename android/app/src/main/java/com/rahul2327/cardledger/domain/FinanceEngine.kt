@@ -596,6 +596,13 @@ object FinanceEngine {
                     null
                 }
             }
+            TransactionType.BANK_CREDIT -> {
+                if (tx.deductFromBank != false) {
+                    findAccount()?.let { BankEffect(it, roundMoney(tx.amount)) }
+                } else {
+                    null
+                }
+            }
             TransactionType.CASHBACK -> {
                 if (tx.cashbackDestination == CashbackDestination.BANK) {
                     findAccount()?.let { BankEffect(it, roundMoney(tx.amount)) }

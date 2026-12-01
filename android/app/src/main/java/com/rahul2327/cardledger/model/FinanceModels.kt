@@ -75,6 +75,7 @@ enum class TransactionType(val wireValue: String) {
     SPEND("spend"),
     PAYMENT("payment"),
     BANK_SPEND("bank_spend"),
+    BANK_CREDIT("bank_credit"),
     CASHBACK("cashback");
 
     companion object {

@@ -335,7 +335,9 @@ class LocalStorage(context: Context) {
                 if (!txIds.add(id)) {
                     return BackupValidationResult.Invalid("Duplicate transaction ID \"$id\".")
                 }
-                if (type != TransactionType.BANK_SPEND && (cardId.isEmpty() || !cardIds.contains(cardId))) {
+                if (type != TransactionType.BANK_SPEND && type != TransactionType.BANK_CREDIT &&
+                    (cardId.isEmpty() || !cardIds.contains(cardId))
+                ) {
                     return BackupValidationResult.Invalid("Transaction #${i + 1} references an unknown credit card.")
                 }
                 if (!amount.isFinite() || amount <= 0.0 || amount > FinanceEngine.MAX_AMOUNT) {
@@ -348,6 +350,7 @@ class LocalStorage(context: Context) {
                 val defaultDesc = when (type) {
                     TransactionType.PAYMENT -> "Card Payment"
                     TransactionType.BANK_SPEND -> "Bank / UPI Spend"
+                    TransactionType.BANK_CREDIT -> "Money Received"
                     TransactionType.CASHBACK -> "Card Cashback"
                     TransactionType.SPEND -> "Card Spend"
                 }
@@ -375,7 +378,7 @@ class LocalStorage(context: Context) {
                     } else {
                         null
                     }
-                    TransactionType.BANK_SPEND -> if (tObj.has("deductFromBank") && !tObj.isNull("deductFromBank")) {
+                    TransactionType.BANK_SPEND, TransactionType.BANK_CREDIT -> if (tObj.has("deductFromBank") && !tObj.isNull("deductFromBank")) {
                         tObj.optBoolean("deductFromBank", true)
                     } else {
                         true
@@ -401,7 +404,7 @@ class LocalStorage(context: Context) {
                 sanitizedTransactions.add(
                     Transaction(
                         id = id,
-                        cardId = if (type == TransactionType.BANK_SPEND) "" else cardId,
+                        cardId = if (type == TransactionType.BANK_SPEND || type == TransactionType.BANK_CREDIT) "" else cardId,
                         type = type,
                         amount = FinanceEngine.roundMoney(amount),
                         description = description.take(120).ifEmpty { defaultDesc },

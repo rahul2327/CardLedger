@@ -25,6 +25,7 @@ import androidx.compose.material.icons.rounded.AccountBalance
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.CallReceived
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
@@ -174,30 +175,32 @@ fun TransactionRowItem(
 
     val isPayment = tx.type == TransactionType.PAYMENT
     val isBankSpend = tx.type == TransactionType.BANK_SPEND
+    val isBankCredit = tx.type == TransactionType.BANK_CREDIT
     val isCashback = tx.type == TransactionType.CASHBACK
     val isOtherSpend = tx.type == TransactionType.SPEND && tx.paidByOther
 
     val iconBg = when {
-        isPayment || isCashback -> extras.successContainer
+        isPayment || isCashback || isBankCredit -> extras.successContainer
         isBankSpend -> cs.secondaryContainer
         isOtherSpend && !tx.reimbursed -> cs.tertiaryContainer
         else -> extras.surfaceHigh
     }
     val iconTint = when {
-        isPayment || isCashback -> extras.onSuccessContainer
+        isPayment || isCashback || isBankCredit -> extras.onSuccessContainer
         isBankSpend -> cs.onSecondaryContainer
         isOtherSpend && !tx.reimbursed -> cs.onTertiaryContainer
         else -> cs.onSurfaceVariant
     }
     val icon = when {
         isPayment -> Icons.Rounded.ArrowDownward
+        isBankCredit -> Icons.Rounded.CallReceived
         isCashback -> Icons.Rounded.AutoAwesome
         isBankSpend -> Icons.Rounded.AccountBalance
         isOtherSpend -> Icons.Rounded.Group
         else -> Icons.Rounded.ArrowUpward
     }
 
-    val amountColor = if (isPayment || isCashback) extras.success else cs.onSurface
+    val amountColor = if (isPayment || isCashback || isBankCredit) extras.success else cs.onSurface
     val amountPrefix = if (isPayment || isBankSpend) "−" else "+"
 
     val cycleSuffix = if (showCycleLabel && tx.type == TransactionType.SPEND && card != null) {
@@ -212,6 +215,10 @@ fun TransactionRowItem(
             val cat = FinanceEngine.resolveTransactionCategory(tx).label
             val mode = if (tx.deductFromBank == false) "Not deducted" else "Bank / UPI"
             "${bankAcc?.name ?: "Bank"} · ${FinanceEngine.formatShortDate(tx.date)} · $cat · $mode"
+        }
+        TransactionType.BANK_CREDIT -> {
+            val mode = if (tx.deductFromBank == false) "Not added to balance" else "Added to bank"
+            "${bankAcc?.name ?: "Bank"} · ${FinanceEngine.formatShortDate(tx.date)} · $mode"
         }
         TransactionType.CASHBACK -> {
             val dest = if (tx.cashbackDestination == CashbackDestination.BANK) {

@@ -33,6 +33,7 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ArrowDropDown
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.rounded.CallReceived
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CreditCard
@@ -163,8 +164,8 @@ fun TransactionFormSheet(
     var deductFromBank by remember {
         mutableStateOf(
             when {
-                editingTx != null -> editingTx.deductFromBank ?: (editingTx.type == TransactionType.BANK_SPEND)
-                initialType == TransactionType.BANK_SPEND -> true
+                editingTx != null -> editingTx.deductFromBank ?: (editingTx.type == TransactionType.BANK_SPEND || editingTx.type == TransactionType.BANK_CREDIT)
+                initialType == TransactionType.BANK_SPEND || initialType == TransactionType.BANK_CREDIT -> true
                 initialType == TransactionType.PAYMENT -> settings.bankAccounts.isNotEmpty()
                 else -> true
             },
@@ -207,6 +208,7 @@ fun TransactionFormSheet(
         val bankEffectDelta = when (txType) {
             TransactionType.PAYMENT -> if (deductFromBank) -parsedAmount else null
             TransactionType.BANK_SPEND -> if (deductFromBank) -parsedAmount else null
+            TransactionType.BANK_CREDIT -> if (deductFromBank) parsedAmount else null
             TransactionType.CASHBACK -> if (cashbackDest == CashbackDestination.BANK) parsedAmount else null
             TransactionType.SPEND -> null
         } ?: return@remember null
@@ -296,10 +298,21 @@ fun TransactionFormSheet(
                         },
                     )
                 }
+                TypeChipButton(
+                    label = "Add Money / Received",
+                    icon = Icons.Rounded.CallReceived,
+                    selected = txType == TransactionType.BANK_CREDIT,
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = {
+                        txType = TransactionType.BANK_CREDIT
+                        deductFromBank = true
+                        errorText = null
+                    },
+                )
             }
 
             // Card Picker (for Card Spend, Pay Bill, Cashback)
-            if (txType != TransactionType.BANK_SPEND) {
+            if (txType != TransactionType.BANK_SPEND && txType != TransactionType.BANK_CREDIT) {
                 if (cards.isEmpty()) {
                     Surface(
                         shape = RoundedCornerShape(14.dp),
@@ -454,6 +467,7 @@ fun TransactionFormSheet(
                             when (txType) {
                                 TransactionType.SPEND -> "Description (e.g. Swiggy, Fuel, Amazon)"
                                 TransactionType.BANK_SPEND -> "Description (e.g. Kirana UPI, Auto, Rent)"
+                                TransactionType.BANK_CREDIT -> "Description (e.g. Received from Amit, Transfer, Salary)"
                                 TransactionType.PAYMENT -> "Description (e.g. Statement Payment)"
                                 TransactionType.CASHBACK -> "Description (e.g. 5% Cashback Credit)"
                             },
@@ -464,12 +478,17 @@ fun TransactionFormSheet(
                     modifier = Modifier.fillMaxWidth(),
                 )
 
-                if (txType == TransactionType.CASHBACK) {
+                if (txType == TransactionType.CASHBACK || txType == TransactionType.BANK_CREDIT) {
+                    val quickLabels = if (txType == TransactionType.CASHBACK) {
+                        listOf("Statement Cashback", "5% Cashback", "UPI Cashback")
+                    } else {
+                        listOf("Bank Transfer", "Friend Repayment", "Salary", "Refund")
+                    }
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        listOf("Statement Cashback", "5% Cashback", "UPI Cashback").forEach { quickLabel ->
+                        quickLabels.forEach { quickLabel ->
                             Surface(
                                 modifier = Modifier.clickable { description = quickLabel },
                                 shape = RoundedCornerShape(50),
@@ -760,8 +779,9 @@ fun TransactionFormSheet(
                 }
             }
 
-            // Bank Account Selector & Deduction toggle
+            // Bank Account Selector & Balance Adjustment toggle
             val showBankSection = txType == TransactionType.BANK_SPEND ||
+                txType == TransactionType.BANK_CREDIT ||
                 txType == TransactionType.PAYMENT ||
                 (txType == TransactionType.CASHBACK && cashbackDest == CashbackDestination.BANK)
 
@@ -779,7 +799,7 @@ fun TransactionFormSheet(
                         )
                     }
                 } else {
-                    if (txType == TransactionType.PAYMENT || txType == TransactionType.BANK_SPEND) {
+                    if (txType == TransactionType.PAYMENT || txType == TransactionType.BANK_SPEND || txType == TransactionType.BANK_CREDIT) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -793,10 +813,10 @@ fun TransactionFormSheet(
                                 onCheckedChange = { deductFromBank = it },
                             )
                             Text(
-                                text = if (txType == TransactionType.BANK_SPEND) {
-                                    "Deduct amount from bank balance"
-                                } else {
-                                    "Deduct bill payment from bank balance"
+                                text = when (txType) {
+                                    TransactionType.BANK_SPEND -> "Deduct amount from bank balance"
+                                    TransactionType.BANK_CREDIT -> "Add amount to bank balance"
+                                    else -> "Deduct bill payment from bank balance"
                                 },
                                 fontSize = 13.sp,
                                 color = cs.onSurface,
@@ -810,7 +830,11 @@ fun TransactionFormSheet(
                     if (needsBankPicker) {
                         Box(modifier = Modifier.fillMaxWidth()) {
                             SelectorField(
-                                label = if (txType == TransactionType.CASHBACK) "Credit To Bank Account" else "Bank Account",
+                                label = if (txType == TransactionType.CASHBACK || txType == TransactionType.BANK_CREDIT) {
+                                    "Credit To Bank Account"
+                                } else {
+                                    "Bank Account"
+                                },
                                 value = selectedBank?.let {
                                     "${it.name} (${FinanceEngine.formatMoney(it.balance, currency)})"
                                 } ?: "Select bank account",
@@ -887,11 +911,12 @@ fun TransactionFormSheet(
                 }
                 Button(
                     onClick = {
-                        if (txType != TransactionType.BANK_SPEND && selectedCard == null) {
+                        val isBankOnly = txType == TransactionType.BANK_SPEND || txType == TransactionType.BANK_CREDIT
+                        if (!isBankOnly && selectedCard == null) {
                             errorText = "Please select a credit card."
                             return@Button
                         }
-                        if (txType == TransactionType.BANK_SPEND && settings.bankAccounts.isEmpty()) {
+                        if (isBankOnly && settings.bankAccounts.isEmpty()) {
                             errorText = "Please add a bank account first."
                             return@Button
                         }
@@ -903,6 +928,7 @@ fun TransactionFormSheet(
                             when (txType) {
                                 TransactionType.SPEND -> "${selectedCard?.name ?: "Card"} Spend"
                                 TransactionType.BANK_SPEND -> "${selectedBank?.name ?: "Bank"} UPI Spend"
+                                TransactionType.BANK_CREDIT -> "Money Received (${selectedBank?.name ?: "Bank"})"
                                 TransactionType.PAYMENT -> "${selectedCard?.name ?: "Card"} Bill Payment"
                                 TransactionType.CASHBACK -> "${selectedCard?.name ?: "Card"} Cashback"
                             }
@@ -910,7 +936,7 @@ fun TransactionFormSheet(
                         onSave(
                             TransactionInput(
                                 id = editingTx?.id,
-                                cardId = if (txType == TransactionType.BANK_SPEND) "" else selectedCard!!.id,
+                                cardId = if (isBankOnly) "" else selectedCard!!.id,
                                 type = txType,
                                 amount = parsedAmount,
                                 description = finalDesc,
@@ -923,7 +949,7 @@ fun TransactionFormSheet(
                                 statementCycleKey = selectedCycleKey.takeIf { it.isNotBlank() },
                                 deductFromBank = when (txType) {
                                     TransactionType.PAYMENT -> deductFromBank
-                                    TransactionType.BANK_SPEND -> deductFromBank
+                                    TransactionType.BANK_SPEND, TransactionType.BANK_CREDIT -> deductFromBank
                                     else -> null
                                 },
                                 bankAccountId = selectedBank?.id,

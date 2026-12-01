@@ -60,6 +60,7 @@ private enum class HistoryTypeFilter(val label: String) {
     ALL("All"),
     CARD_SPEND("Card"),
     BANK_SPEND("Bank / UPI"),
+    BANK_CREDIT("Received"),
     PAYMENT("Paid"),
     CASHBACK("Cashback"),
     OTHERS("Others"),
@@ -118,6 +119,7 @@ fun HistoryScreen(
                 HistoryTypeFilter.ALL -> true
                 HistoryTypeFilter.CARD_SPEND -> tx.type == TransactionType.SPEND
                 HistoryTypeFilter.BANK_SPEND -> tx.type == TransactionType.BANK_SPEND
+                HistoryTypeFilter.BANK_CREDIT -> tx.type == TransactionType.BANK_CREDIT
                 HistoryTypeFilter.PAYMENT -> tx.type == TransactionType.PAYMENT
                 HistoryTypeFilter.CASHBACK -> tx.type == TransactionType.CASHBACK
                 HistoryTypeFilter.OTHERS -> tx.type == TransactionType.SPEND && tx.paidByOther
@@ -176,6 +178,11 @@ fun HistoryScreen(
     val filteredPaid = remember(filtered) {
         FinanceEngine.roundMoney(
             filtered.filter { it.type == TransactionType.PAYMENT }.sumOf { it.amount },
+        )
+    }
+    val filteredReceived = remember(filtered) {
+        FinanceEngine.roundMoney(
+            filtered.filter { it.type == TransactionType.BANK_CREDIT }.sumOf { it.amount },
         )
     }
     val filteredCashback = remember(filtered) {
@@ -399,6 +406,15 @@ fun HistoryScreen(
                         fontWeight = FontWeight.Medium,
                         color = cs.onSurface,
                     )
+                    if (filteredReceived > 0.0) {
+                        Text(
+                            text = "In +${moneyText(filteredReceived, currency, compact = true)}",
+                            fontSize = 12.sp,
+                            fontFamily = MonoFontFamily,
+                            fontWeight = FontWeight.Medium,
+                            color = extras.success,
+                        )
+                    }
                     if (filteredPaid > 0.0) {
                         Text(
                             text = "Paid ${moneyText(filteredPaid, currency, compact = true)}",

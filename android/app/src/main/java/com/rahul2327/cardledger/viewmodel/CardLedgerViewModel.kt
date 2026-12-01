@@ -240,13 +240,14 @@ class CardLedgerViewModel(application: Application) : AndroidViewModel(applicati
         val wantsBankLink =
             (input.type == TransactionType.PAYMENT && input.deductFromBank == true) ||
                 input.type == TransactionType.BANK_SPEND ||
+                input.type == TransactionType.BANK_CREDIT ||
                 (input.type == TransactionType.CASHBACK && cashbackDest == CashbackDestination.BANK)
 
         val resolvedBankId = if (wantsBankLink) resolveAccountId(input.bankAccountId) else null
 
         val effectiveDeduct: Boolean? = when (input.type) {
             TransactionType.PAYMENT -> (input.deductFromBank == true && resolvedBankId != null)
-            TransactionType.BANK_SPEND -> (input.deductFromBank != false && resolvedBankId != null)
+            TransactionType.BANK_SPEND, TransactionType.BANK_CREDIT -> (input.deductFromBank != false && resolvedBankId != null)
             else -> null
         }
 
@@ -254,7 +255,7 @@ class CardLedgerViewModel(application: Application) : AndroidViewModel(applicati
         val trimmedDesc = input.description.trim().take(120)
         val record = Transaction(
             id = existing?.id ?: newId("tx"),
-            cardId = if (input.type == TransactionType.BANK_SPEND) "" else input.cardId,
+            cardId = if (input.type == TransactionType.BANK_SPEND || input.type == TransactionType.BANK_CREDIT) "" else input.cardId,
             type = input.type,
             amount = amount,
             description = trimmedDesc,
