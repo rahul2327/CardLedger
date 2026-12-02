@@ -610,7 +610,7 @@ fun SettingsScreen(
                         )
                         Spacer(modifier = Modifier.height(6.dp))
                         Text(
-                            text = "CardLedger v2.4.0 · Native Android",
+                            text = "CardLedger v2.4.1 · Native Android",
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Medium,
                             color = cs.onSurfaceVariant.copy(alpha = 0.8f),

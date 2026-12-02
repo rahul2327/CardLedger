@@ -96,6 +96,7 @@ import com.rahul2327.cardledger.model.CardNetwork
 import com.rahul2327.cardledger.model.VaultCard
 import com.rahul2327.cardledger.model.VaultCardInput
 import com.rahul2327.cardledger.model.formatCardNumberGrouped
+import com.rahul2327.cardledger.ui.components.CircleIconButton
 import com.rahul2327.cardledger.ui.components.LedgerCard
 import com.rahul2327.cardledger.ui.theme.LocalCardLedgerColors
 import com.rahul2327.cardledger.ui.theme.MonoFontFamily
@@ -191,16 +192,14 @@ fun CardVaultScreen(
                 }
 
                 if (vaultState.isUnlocked) {
-                    IconButton(
+                    CircleIconButton(
                         onClick = {
                             revealedMap.clear()
                             onLockVault()
                             showVaultToast("Vault locked.")
                         },
-                        modifier = Modifier
-                            .size(40.dp)
-                            .clip(CircleShape)
-                            .background(extras.surfaceHigh),
+                        size = 40.dp,
+                        containerColor = extras.surfaceHigh,
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Lock,
@@ -768,8 +767,11 @@ private fun VaultCardTile(
                     }
                 }
 
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = onEdit, modifier = Modifier.size(34.dp)) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    CircleIconButton(onClick = onEdit, size = 34.dp) {
                         Icon(
                             imageVector = Icons.Rounded.Edit,
                             contentDescription = "Edit ${card.nickname}",
@@ -777,7 +779,7 @@ private fun VaultCardTile(
                             modifier = Modifier.size(17.dp),
                         )
                     }
-                    IconButton(onClick = onDelete, modifier = Modifier.size(34.dp)) {
+                    CircleIconButton(onClick = onDelete, size = 34.dp) {
                         Icon(
                             imageVector = Icons.Rounded.Delete,
                             contentDescription = "Delete ${card.nickname}",

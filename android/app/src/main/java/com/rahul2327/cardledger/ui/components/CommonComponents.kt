@@ -33,7 +33,6 @@ import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Group
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -42,8 +41,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.rahul2327.cardledger.domain.FinanceEngine
@@ -70,6 +71,29 @@ fun moneyText(
         return "${currency.symbol}••••"
     }
     return FinanceEngine.formatMoney(amount, currency, compact = compact, showSign = showSign)
+}
+
+@Composable
+fun CircleIconButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    size: Dp = 40.dp,
+    containerColor: Color = Color.Transparent,
+    content: @Composable () -> Unit,
+) {
+    Box(
+        modifier = modifier
+            .size(size)
+            .clip(CircleShape)
+            .background(containerColor)
+            .clickable(
+                role = Role.Button,
+                onClick = onClick,
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        content()
+    }
 }
 
 fun openCalendarBillReminder(
@@ -308,10 +332,13 @@ fun TransactionRowItem(
                 color = amountColor,
                 maxLines = 1,
             )
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                CircleIconButton(
                     onClick = { onEdit(tx) },
-                    modifier = Modifier.size(32.dp),
+                    size = 32.dp,
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Edit,
@@ -320,9 +347,9 @@ fun TransactionRowItem(
                         modifier = Modifier.size(16.dp),
                     )
                 }
-                IconButton(
+                CircleIconButton(
                     onClick = { onDelete(tx) },
-                    modifier = Modifier.size(32.dp),
+                    size = 32.dp,
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Delete,

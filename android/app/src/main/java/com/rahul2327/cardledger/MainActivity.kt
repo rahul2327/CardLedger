@@ -22,7 +22,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
@@ -41,7 +40,6 @@ import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -61,11 +59,11 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
@@ -93,6 +91,7 @@ import com.rahul2327.cardledger.ui.screens.CardsScreen
 import com.rahul2327.cardledger.ui.screens.DashboardScreen
 import com.rahul2327.cardledger.ui.screens.HistoryScreen
 import com.rahul2327.cardledger.ui.screens.SettingsScreen
+import com.rahul2327.cardledger.ui.components.CircleIconButton
 import com.rahul2327.cardledger.ui.theme.CardLedgerTheme
 import com.rahul2327.cardledger.ui.theme.LocalCardLedgerColors
 import com.rahul2327.cardledger.viewmodel.CardLedgerViewModel
@@ -417,7 +416,7 @@ private fun CardLedgerAppContent(
                     .background(cs.background)
                     .statusBarsPadding()
                     .padding(horizontal = 20.dp, vertical = 14.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(modifier = Modifier.weight(1f)) {
@@ -426,28 +425,30 @@ private fun CardLedgerAppContent(
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Medium,
                         color = cs.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                     Text(
                         text = activeTab.pageTitle,
                         fontSize = 24.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = cs.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
 
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    IconButton(
+                    CircleIconButton(
                         onClick = {
                             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             showVaultScreen = true
                         },
-                        modifier = Modifier
-                            .size(40.dp)
-                            .clip(CircleShape)
-                            .background(extras.surfaceHigh),
+                        size = 40.dp,
+                        containerColor = extras.surfaceHigh,
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.EnhancedEncryption,
@@ -457,15 +458,13 @@ private fun CardLedgerAppContent(
                         )
                     }
 
-                    IconButton(
+                    CircleIconButton(
                         onClick = {
                             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             onToggleHideBalances()
                         },
-                        modifier = Modifier
-                            .size(40.dp)
-                            .clip(CircleShape)
-                            .background(if (hideBalances) cs.primaryContainer else extras.surfaceHigh),
+                        size = 40.dp,
+                        containerColor = if (hideBalances) cs.primaryContainer else extras.surfaceHigh,
                     ) {
                         Icon(
                             imageVector = if (hideBalances) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
@@ -475,16 +474,14 @@ private fun CardLedgerAppContent(
                         )
                     }
 
-                    IconButton(
+                    CircleIconButton(
                         onClick = {
                             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             val nextTheme = if (extras.isDark) ThemeMode.LIGHT else ThemeMode.DARK
                             viewModel.updateTheme(nextTheme)
                         },
-                        modifier = Modifier
-                            .size(40.dp)
-                            .clip(CircleShape)
-                            .background(extras.surfaceHigh),
+                        size = 40.dp,
+                        containerColor = extras.surfaceHigh,
                     ) {
                         Icon(
                             imageVector = if (extras.isDark) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,

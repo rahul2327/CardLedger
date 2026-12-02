@@ -42,7 +42,6 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -65,6 +64,7 @@ import com.rahul2327.cardledger.model.NavTab
 import com.rahul2327.cardledger.model.Transaction
 import com.rahul2327.cardledger.model.TransactionModalPreset
 import com.rahul2327.cardledger.model.TransactionType
+import com.rahul2327.cardledger.ui.components.CircleIconButton
 import com.rahul2327.cardledger.ui.components.LedgerCard
 import com.rahul2327.cardledger.ui.components.SpendingChartsSection
 import com.rahul2327.cardledger.ui.components.TransactionRowItem
@@ -904,7 +904,7 @@ fun DashboardScreen(
                                     )
                                 }
                                 Spacer(modifier = Modifier.width(4.dp))
-                                IconButton(
+                                CircleIconButton(
                                     onClick = {
                                         onOpenTransactionModal(
                                             TransactionModalPreset(
@@ -913,10 +913,8 @@ fun DashboardScreen(
                                             ),
                                         )
                                     },
-                                    modifier = Modifier
-                                        .size(36.dp)
-                                        .clip(CircleShape)
-                                        .background(extras.surfaceHigh),
+                                    size = 36.dp,
+                                    containerColor = extras.surfaceHigh,
                                 ) {
                                     Icon(
                                         imageVector = Icons.Rounded.Add,
@@ -1130,7 +1128,7 @@ fun DashboardScreen(
                                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                                         verticalAlignment = Alignment.CenterVertically,
                                     ) {
-                                        IconButton(
+                                        CircleIconButton(
                                             onClick = {
                                                 openCalendarBillReminder(
                                                     context = context,
@@ -1139,10 +1137,8 @@ fun DashboardScreen(
                                                     dueDate = item.statement.dueDate,
                                                 )
                                             },
-                                            modifier = Modifier
-                                                .size(34.dp)
-                                                .clip(CircleShape)
-                                                .background(extras.surfaceHigh),
+                                            size = 36.dp,
+                                            containerColor = extras.surfaceHigh,
                                         ) {
                                             Icon(
                                                 imageVector = Icons.Rounded.Event,

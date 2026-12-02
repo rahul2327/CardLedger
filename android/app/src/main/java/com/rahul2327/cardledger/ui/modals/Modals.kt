@@ -1,6 +1,5 @@
 package com.rahul2327.cardledger.ui.modals
 
-import android.app.DatePickerDialog
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -47,6 +46,8 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -61,6 +62,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -71,7 +73,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
@@ -93,14 +94,76 @@ import com.rahul2327.cardledger.model.Transaction
 import com.rahul2327.cardledger.model.TransactionInput
 import com.rahul2327.cardledger.model.TransactionModalPreset
 import com.rahul2327.cardledger.model.TransactionType
+import com.rahul2327.cardledger.ui.components.CircleIconButton
 import com.rahul2327.cardledger.ui.theme.LocalCardLedgerColors
 import com.rahul2327.cardledger.ui.theme.MonoFontFamily
 import com.rahul2327.cardledger.ui.theme.chartColor
 import com.rahul2327.cardledger.ui.theme.swatchColor
+import java.util.Calendar
+import java.util.TimeZone
 
 private fun formatInputNumber(value: Double): String {
     val rounded = FinanceEngine.roundMoney(value)
     return if (rounded % 1.0 == 0.0) rounded.toLong().toString() else rounded.toString()
+}
+
+private fun dateStringToUtcMillis(dateStr: String): Long {
+    val p = FinanceEngine.parseDateParts(dateStr)
+    return Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply {
+        clear()
+        set(Calendar.YEAR, p.year)
+        set(Calendar.MONTH, p.month - 1)
+        set(Calendar.DAY_OF_MONTH, p.day)
+    }.timeInMillis
+}
+
+private fun utcMillisToDateString(millis: Long): String {
+    val cal = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply {
+        timeInMillis = millis
+    }
+    return FinanceEngine.formatDateParts(
+        cal.get(Calendar.YEAR),
+        cal.get(Calendar.MONTH) + 1,
+        cal.get(Calendar.DAY_OF_MONTH),
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun LedgerDatePickerDialog(
+    initialDate: String,
+    onDismiss: () -> Unit,
+    onDateSelected: (String) -> Unit,
+) {
+    val initialMillis = remember(initialDate) { dateStringToUtcMillis(initialDate) }
+    val pickerState = rememberDatePickerState(
+        initialSelectedDateMillis = initialMillis,
+        initialDisplayedMonthMillis = initialMillis,
+    )
+    DatePickerDialog(
+        onDismissRequest = onDismiss,
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    val chosen = pickerState.selectedDateMillis
+                    if (chosen != null) {
+                        onDateSelected(utcMillisToDateString(chosen))
+                    } else {
+                        onDismiss()
+                    }
+                },
+            ) {
+                Text("OK")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel")
+            }
+        },
+    ) {
+        DatePicker(state = pickerState)
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -115,7 +178,6 @@ fun TransactionFormSheet(
     onDismiss: () -> Unit,
     onSave: (TransactionInput) -> Unit,
 ) {
-    val context = LocalContext.current
     val extras = LocalCardLedgerColors.current
     val cs = MaterialTheme.colorScheme
     val currency = settings.currency
@@ -189,6 +251,7 @@ fun TransactionFormSheet(
     var cardMenuOpen by remember { mutableStateOf(false) }
     var bankMenuOpen by remember { mutableStateOf(false) }
     var cycleMenuOpen by remember { mutableStateOf(false) }
+    var showDatePicker by remember { mutableStateOf(false) }
 
     val selectedCard = cards.firstOrNull { it.id == selectedCardId }
     val selectedCardSummary = cardSummaries.firstOrNull { it.card.id == selectedCardId }
@@ -556,18 +619,7 @@ fun TransactionFormSheet(
                     label = "Transaction Date",
                     value = FinanceEngine.formatShortDate(dateStr),
                     trailingIcon = Icons.Rounded.CalendarMonth,
-                    onClick = {
-                        val p = FinanceEngine.parseDateParts(dateStr)
-                        DatePickerDialog(
-                            context,
-                            { _, year, monthZero, day ->
-                                dateStr = FinanceEngine.formatDateParts(year, monthZero + 1, day)
-                            },
-                            p.year,
-                            p.month - 1,
-                            p.day,
-                        ).show()
-                    },
+                    onClick = { showDatePicker = true },
                 )
             }
 
@@ -976,6 +1028,17 @@ fun TransactionFormSheet(
             }
         }
     }
+
+    if (showDatePicker) {
+        LedgerDatePickerDialog(
+            initialDate = dateStr,
+            onDismiss = { showDatePicker = false },
+            onDateSelected = { picked ->
+                dateStr = picked
+                showDatePicker = false
+            },
+        )
+    }
 }
 
 @Composable
@@ -1066,6 +1129,7 @@ private fun SelectorField(
     Surface(
         modifier = Modifier
             .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
             .clickable(onClick = onClick),
         shape = RoundedCornerShape(16.dp),
         color = extras.surfaceLow,
@@ -1109,7 +1173,6 @@ fun CardFormSheet(
     onDismiss: () -> Unit,
     onSave: (CardInput) -> Unit,
 ) {
-    val context = LocalContext.current
     val extras = LocalCardLedgerColors.current
     val cs = MaterialTheme.colorScheme
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -1122,6 +1185,7 @@ fun CardFormSheet(
     var dueDateOverride by remember { mutableStateOf(editingCard?.dueDateOverride ?: "") }
     var colorToken by remember { mutableStateOf(editingCard?.colorToken ?: CardColorToken.TEAL) }
     var errorText by remember { mutableStateOf<String?>(null) }
+    var showDueDatePicker by remember { mutableStateOf(false) }
 
     val parsedBillingDay = billingDayText.toIntOrNull()?.coerceIn(1, 31)
     val parsedDueDay = dueDayText.toIntOrNull()?.coerceIn(1, 31)
@@ -1274,31 +1338,14 @@ fun CardFormSheet(
                                 "Auto from monthly due day"
                             },
                             trailingIcon = Icons.Rounded.CalendarMonth,
-                            onClick = {
-                                val seedDate = validDueOverride
-                                    ?: preview?.latestStatementDueDate
-                                    ?: todayDate
-                                val p = FinanceEngine.parseDateParts(seedDate)
-                                DatePickerDialog(
-                                    context,
-                                    { _, year, monthZero, day ->
-                                        dueDateOverride = FinanceEngine.formatDateParts(year, monthZero + 1, day)
-                                        dueDayText = day.toString()
-                                    },
-                                    p.year,
-                                    p.month - 1,
-                                    p.day,
-                                ).show()
-                            },
+                            onClick = { showDueDatePicker = true },
                         )
                     }
                     if (validDueOverride != null) {
-                        IconButton(
+                        CircleIconButton(
                             onClick = { dueDateOverride = "" },
-                            modifier = Modifier
-                                .size(40.dp)
-                                .clip(CircleShape)
-                                .background(extras.surfaceHigh),
+                            size = 40.dp,
+                            containerColor = extras.surfaceHigh,
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Close,
@@ -1438,6 +1485,22 @@ fun CardFormSheet(
                 }
             }
         }
+    }
+
+    if (showDueDatePicker) {
+        val seedDate = validDueOverride
+            ?: preview?.latestStatementDueDate
+            ?: todayDate
+        LedgerDatePickerDialog(
+            initialDate = seedDate,
+            onDismiss = { showDueDatePicker = false },
+            onDateSelected = { picked ->
+                dueDateOverride = picked
+                val p = FinanceEngine.parseDateParts(picked)
+                dueDayText = p.day.toString()
+                showDueDatePicker = false
+            },
+        )
     }
 }
 

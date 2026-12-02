@@ -36,7 +36,6 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -57,6 +56,7 @@ import com.rahul2327.cardledger.model.CreditCard
 import com.rahul2327.cardledger.model.Transaction
 import com.rahul2327.cardledger.model.TransactionModalPreset
 import com.rahul2327.cardledger.model.TransactionType
+import com.rahul2327.cardledger.ui.components.CircleIconButton
 import com.rahul2327.cardledger.ui.components.LedgerCard
 import com.rahul2327.cardledger.ui.components.StatusInlineBadge
 import com.rahul2327.cardledger.ui.components.TransactionRowItem
@@ -311,10 +311,10 @@ fun CardsScreen(
                             }
                         }
                     }
-                    Row {
-                        IconButton(
+                    Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                        CircleIconButton(
                             onClick = { onEditCard(card) },
-                            modifier = Modifier.size(36.dp),
+                            size = 36.dp,
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Edit,
@@ -323,9 +323,9 @@ fun CardsScreen(
                                 modifier = Modifier.size(18.dp),
                             )
                         }
-                        IconButton(
+                        CircleIconButton(
                             onClick = { onDeleteCard(card) },
-                            modifier = Modifier.size(36.dp),
+                            size = 36.dp,
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Delete,
