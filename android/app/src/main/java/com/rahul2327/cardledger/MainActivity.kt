@@ -2,6 +2,8 @@ package com.rahul2327.cardledger
 
 import android.os.Bundle
 import android.os.SystemClock
+import android.view.WindowManager
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -27,6 +29,7 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CreditCard
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.Dashboard
+import androidx.compose.material.icons.rounded.EnhancedEncryption
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.ReceiptLong
@@ -47,6 +50,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
@@ -84,6 +88,7 @@ import com.rahul2327.cardledger.ui.modals.DeleteTransactionDialog
 import com.rahul2327.cardledger.ui.modals.SimpleConfirmDialog
 import com.rahul2327.cardledger.ui.modals.TransactionFormSheet
 import com.rahul2327.cardledger.ui.screens.BillsScreen
+import com.rahul2327.cardledger.ui.screens.CardVaultScreen
 import com.rahul2327.cardledger.ui.screens.CardsScreen
 import com.rahul2327.cardledger.ui.screens.DashboardScreen
 import com.rahul2327.cardledger.ui.screens.HistoryScreen
@@ -154,6 +159,9 @@ class MainActivity : FragmentActivity() {
                         onToggleBiometric = { requestedEnable, showMessage ->
                             handleToggleBiometricLock(requestedEnable, showMessage)
                         },
+                        onAuthenticateVault = { onResult ->
+                            handleVaultUnlock(onResult)
+                        },
                     )
                 }
             }
@@ -164,6 +172,7 @@ class MainActivity : FragmentActivity() {
         super.onStop()
         if (!isAuthenticating && !isChangingConfigurations) {
             backgroundedAtMs = SystemClock.elapsedRealtime()
+            viewModel.lockVault()
         }
     }
 
@@ -231,6 +240,29 @@ class MainActivity : FragmentActivity() {
             }
         }
     }
+
+    private fun handleVaultUnlock(
+        onResult: (verified: Boolean, errorMessage: String?) -> Unit,
+    ) {
+        if (!BiometricHelper.isAvailable(this)) {
+            onResult(false, "Set up a fingerprint or screen lock in Android Settings first.")
+            return
+        }
+        if (isAuthenticating) return
+        isAuthenticating = true
+
+        BiometricHelper.authenticate(
+            activity = this,
+            title = "Unlock Card Vault",
+            subtitle = "Verify identity to decrypt your saved card details",
+        ) { verified, err ->
+            isAuthenticating = false
+            if (verified) {
+                lastUnlockedAtMs = SystemClock.elapsedRealtime()
+            }
+            onResult(verified, err)
+        }
+    }
 }
 
 @Composable
@@ -240,8 +272,10 @@ private fun CardLedgerAppContent(
     hideBalances: Boolean,
     onToggleHideBalances: () -> Unit,
     onToggleBiometric: (Boolean, (String) -> Unit) -> Unit,
+    onAuthenticateVault: ((Boolean, String?) -> Unit) -> Unit,
 ) {
     val state by viewModel.uiState.collectAsState()
+    val vaultState by viewModel.vaultState.collectAsState()
     val extras = LocalCardLedgerColors.current
     val cs = MaterialTheme.colorScheme
     val haptics = LocalHapticFeedback.current
@@ -258,7 +292,8 @@ private fun CardLedgerAppContent(
     var activeTab by remember { mutableStateOf(NavTab.DASHBOARD) }
     var selectedCardId by remember { mutableStateOf<String?>(null) }
 
-    // Modal state
+    // Modal & Vault state
+    var showVaultScreen by remember { mutableStateOf(false) }
     var showBankSheet by remember { mutableStateOf(false) }
     var showBudgetSheet by remember { mutableStateOf(false) }
     var showCardSheet by remember { mutableStateOf(false) }
@@ -272,6 +307,24 @@ private fun CardLedgerAppContent(
     var confirmResetAll by remember { mutableStateOf(false) }
 
     val biometricAvailable = remember { BiometricHelper.isAvailable(activity) }
+
+    // Block screenshots, screen recording & recents thumbnail while Card Vault is open
+    DisposableEffect(showVaultScreen) {
+        if (showVaultScreen) {
+            activity.window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        }
+        onDispose {
+            if (showVaultScreen) {
+                activity.window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                viewModel.lockVault()
+            }
+        }
+    }
+
+    BackHandler(enabled = showVaultScreen) {
+        viewModel.lockVault()
+        showVaultScreen = false
+    }
 
     // SAF Export JSON launcher
     val exportLauncher = rememberLauncherForActivityResult(
@@ -324,6 +377,33 @@ private fun CardLedgerAppContent(
         return
     }
 
+    if (showVaultScreen) {
+        CardVaultScreen(
+            vaultState = vaultState,
+            biometricAvailable = biometricAvailable,
+            onRequestUnlock = {
+                onAuthenticateVault { verified, err ->
+                    if (verified) {
+                        viewModel.unlockVault()
+                    } else {
+                        viewModel.setVaultError(err ?: "Verification required.")
+                    }
+                }
+            },
+            onUnlockWithoutDeviceLock = {
+                viewModel.unlockVault()
+            },
+            onLockVault = { viewModel.lockVault() },
+            onClose = {
+                viewModel.lockVault()
+                showVaultScreen = false
+            },
+            onSaveVaultCard = { input -> viewModel.saveVaultCard(input) },
+            onDeleteVaultCard = { id -> viewModel.deleteVaultCard(id) },
+        )
+        return
+    }
+
     val unpaidBillCount = state.summary.upcomingDueBills.size
 
     Scaffold(
@@ -359,6 +439,24 @@ private fun CardLedgerAppContent(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    IconButton(
+                        onClick = {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            showVaultScreen = true
+                        },
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(CircleShape)
+                            .background(extras.surfaceHigh),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.EnhancedEncryption,
+                            contentDescription = "Open encrypted Card Vault",
+                            tint = cs.primary,
+                            modifier = Modifier.size(19.dp),
+                        )
+                    }
+
                     IconButton(
                         onClick = {
                             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -513,6 +611,7 @@ private fun CardLedgerAppContent(
                     selectedCardId = selectedCardId,
                     todayDate = state.todayDate,
                     onSelectCard = { selectedCardId = it },
+                    onOpenVault = { showVaultScreen = true },
                     onAddCard = {
                         editingCard = null
                         showCardSheet = true
@@ -575,6 +674,7 @@ private fun CardLedgerAppContent(
                     onToggleBiometricLock = { enabled ->
                         onToggleBiometric(enabled) { msg -> showToast(msg) }
                     },
+                    onOpenVault = { showVaultScreen = true },
                     onManageBankAccounts = { showBankSheet = true },
                     onEditBudgetLimit = { showBudgetSheet = true },
                     onChangeCurrency = {
@@ -726,7 +826,7 @@ private fun CardLedgerAppContent(
     if (confirmResetAll) {
         SimpleConfirmDialog(
             title = "Reset All Local Data?",
-            message = "This permanently deletes all cards, transactions, and resets bank balances on this device. Export a JSON backup first if you want to keep your records.",
+            message = "This permanently deletes all cards, transactions, bank balances, and your encrypted Card Vault on this device. Export a JSON backup first if you want to keep your ledger records.",
             confirmLabel = "Reset Everything",
             isDestructive = true,
             onDismiss = { confirmResetAll = false },
@@ -734,7 +834,7 @@ private fun CardLedgerAppContent(
                 viewModel.clearAllData()
                 confirmResetAll = false
                 selectedCardId = null
-                showToast("All local data cleared.")
+                showToast("All local data & vault cleared.")
             },
         )
     }

@@ -4,7 +4,9 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.rahul2327.cardledger.data.BackupValidationResult
+import com.rahul2327.cardledger.data.CardVaultStorage
 import com.rahul2327.cardledger.data.LocalStorage
+import com.rahul2327.cardledger.data.VaultLoadResult
 import com.rahul2327.cardledger.domain.FinanceEngine
 import com.rahul2327.cardledger.model.AppSettings
 import com.rahul2327.cardledger.model.AppThemePalette
@@ -19,6 +21,8 @@ import com.rahul2327.cardledger.model.ThemeMode
 import com.rahul2327.cardledger.model.Transaction
 import com.rahul2327.cardledger.model.TransactionInput
 import com.rahul2327.cardledger.model.TransactionType
+import com.rahul2327.cardledger.model.VaultCard
+import com.rahul2327.cardledger.model.VaultCardInput
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -41,11 +45,24 @@ data class CardLedgerUiState(
     ),
 )
 
+data class VaultUiState(
+    val isUnlocked: Boolean = false,
+    val cards: List<VaultCard> = emptyList(),
+    val hasStoredVault: Boolean = false,
+    val errorMessage: String? = null,
+)
+
 class CardLedgerViewModel(application: Application) : AndroidViewModel(application) {
     private val storage = LocalStorage(application)
+    private val vaultStorage = CardVaultStorage(application)
 
     private val _uiState = MutableStateFlow(CardLedgerUiState())
     val uiState: StateFlow<CardLedgerUiState> = _uiState.asStateFlow()
+
+    private val _vaultState = MutableStateFlow(
+        VaultUiState(hasStoredVault = vaultStorage.hasVaultData()),
+    )
+    val vaultState: StateFlow<VaultUiState> = _vaultState.asStateFlow()
 
     val isBiometricLockCached: Boolean
         get() = storage.isBiometricLockCached()
@@ -402,6 +419,100 @@ class CardLedgerViewModel(application: Application) : AndroidViewModel(applicati
         )
     }
 
+    fun unlockVault() {
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) { vaultStorage.loadCards() }
+            when (result) {
+                is VaultLoadResult.Success -> {
+                    _vaultState.value = VaultUiState(
+                        isUnlocked = true,
+                        cards = result.cards,
+                        hasStoredVault = result.cards.isNotEmpty() || vaultStorage.hasVaultData(),
+                        errorMessage = null,
+                    )
+                }
+                is VaultLoadResult.Error -> {
+                    _vaultState.value = VaultUiState(
+                        isUnlocked = false,
+                        cards = emptyList(),
+                        hasStoredVault = vaultStorage.hasVaultData(),
+                        errorMessage = result.message,
+                    )
+                }
+            }
+        }
+    }
+
+    fun setVaultError(message: String?) {
+        _vaultState.update { it.copy(errorMessage = message) }
+    }
+
+    fun lockVault() {
+        _vaultState.value = VaultUiState(
+            isUnlocked = false,
+            cards = emptyList(),
+            hasStoredVault = vaultStorage.hasVaultData(),
+            errorMessage = null,
+        )
+    }
+
+    fun saveVaultCard(input: VaultCardInput) {
+        val current = _vaultState.value
+        if (!current.isUnlocked) return
+        val nowIso = FinanceEngine.nowIsoString()
+        val existing = input.id?.let { id -> current.cards.firstOrNull { it.id == id } }
+        val record = VaultCard(
+            id = existing?.id ?: newId("vault"),
+            nickname = input.nickname.trim().take(60).ifEmpty { "Saved Card" },
+            bankName = input.bankName.trim().take(60),
+            cardholderName = input.cardholderName.trim().take(60),
+            cardNumber = input.cardNumber.filter { it.isDigit() }.take(19),
+            expiryMonth = input.expiryMonth.filter { it.isDigit() }.take(2),
+            expiryYear = input.expiryYear.filter { it.isDigit() }.take(2),
+            cvv = input.cvv.filter { it.isDigit() }.take(4),
+            pin = input.pin?.filter { it.isDigit() }?.take(8)?.ifEmpty { null },
+            network = input.network,
+            colorToken = input.colorToken,
+            notes = input.notes?.trim()?.take(240)?.ifEmpty { null },
+            createdAt = existing?.createdAt ?: nowIso,
+            updatedAt = nowIso,
+        )
+        val nextCards = (
+            if (existing != null) {
+                current.cards.map { if (it.id == record.id) record else it }
+            } else {
+                listOf(record) + current.cards
+            }
+            ).sortedByDescending { it.updatedAt }
+
+        _vaultState.value = current.copy(
+            cards = nextCards,
+            hasStoredVault = nextCards.isNotEmpty(),
+            errorMessage = null,
+        )
+        viewModelScope.launch(Dispatchers.IO) {
+            vaultStorage.saveCards(nextCards)
+        }
+    }
+
+    fun deleteVaultCard(cardId: String) {
+        val current = _vaultState.value
+        if (!current.isUnlocked) return
+        val nextCards = current.cards.filterNot { it.id == cardId }
+        _vaultState.value = current.copy(
+            cards = nextCards,
+            hasStoredVault = nextCards.isNotEmpty(),
+            errorMessage = null,
+        )
+        viewModelScope.launch(Dispatchers.IO) {
+            if (nextCards.isEmpty()) {
+                vaultStorage.clearVault()
+            } else {
+                vaultStorage.saveCards(nextCards)
+            }
+        }
+    }
+
     fun clearAllData() {
         val current = _uiState.value.settings
         val reset = FinanceEngine.createDefaultSettings(
@@ -411,6 +522,15 @@ class CardLedgerViewModel(application: Application) : AndroidViewModel(applicati
             themePalette = current.themePalette,
             biometricLockEnabled = current.biometricLockEnabled,
         )
+        _vaultState.value = VaultUiState(
+            isUnlocked = false,
+            cards = emptyList(),
+            hasStoredVault = false,
+            errorMessage = null,
+        )
+        viewModelScope.launch(Dispatchers.IO) {
+            vaultStorage.clearVault()
+        }
         commitAndPersist(reset, emptyList(), emptyList())
     }
 }

@@ -29,6 +29,7 @@ import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.CreditCard
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.EnhancedEncryption
 import androidx.compose.material.icons.rounded.Payments
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -76,6 +77,7 @@ fun CardsScreen(
     selectedCardId: String?,
     todayDate: String,
     onSelectCard: (String) -> Unit,
+    onOpenVault: () -> Unit,
     onAddCard: () -> Unit,
     onEditCard: (CreditCard) -> Unit,
     onDeleteCard: (CreditCard) -> Unit,
@@ -103,7 +105,11 @@ fun CardsScreen(
     if (cardSummaries.isEmpty() || activeSummary == null) {
         LazyColumn(
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 112.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
+            item {
+                VaultEntryCard(onOpenVault = onOpenVault)
+            }
             item {
                 LedgerCard(contentPadding = PaddingValues(24.dp)) {
                     Column(
@@ -165,6 +171,11 @@ fun CardsScreen(
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 112.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
+        // Encrypted Card Vault Shortcut
+        item {
+            VaultEntryCard(onOpenVault = onOpenVault)
+        }
+
         // Horizontal card selector strip
         item {
             LazyRow(
@@ -723,5 +734,67 @@ private fun MetricTile(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
+    }
+}
+
+@Composable
+private fun VaultEntryCard(onOpenVault: () -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    LedgerCard(
+        contentPadding = PaddingValues(14.dp),
+        borderColor = cs.primary.copy(alpha = 0.35f),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(onClick = onOpenVault),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier.weight(1f),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(cs.primaryContainer),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.EnhancedEncryption,
+                        contentDescription = null,
+                        tint = cs.onPrimaryContainer,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+                Column {
+                    Text(
+                        text = "Encrypted Card Vault",
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = cs.onSurface,
+                    )
+                    Text(
+                        text = "Card numbers, expiry & CVV · App-only AES-256",
+                        fontSize = 11.sp,
+                        color = cs.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.width(8.dp))
+            FilledTonalButton(
+                onClick = onOpenVault,
+                shape = RoundedCornerShape(50),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                modifier = Modifier.height(34.dp),
+            ) {
+                Text("Open", fontSize = 12.sp, fontWeight = FontWeight.Medium)
+            }
+        }
     }
 }

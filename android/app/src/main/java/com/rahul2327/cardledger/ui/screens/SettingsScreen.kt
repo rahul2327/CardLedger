@@ -24,6 +24,7 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.DeleteForever
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.EnhancedEncryption
 import androidx.compose.material.icons.rounded.Fingerprint
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Palette
@@ -69,6 +70,7 @@ fun SettingsScreen(
     onChangeTheme: (ThemeMode) -> Unit,
     onChangeThemePalette: (AppThemePalette) -> Unit,
     onToggleBiometricLock: (Boolean) -> Unit,
+    onOpenVault: () -> Unit,
     onManageBankAccounts: () -> Unit,
     onEditBudgetLimit: () -> Unit,
     onChangeCurrency: (CurrencyCode) -> Unit,
@@ -272,6 +274,60 @@ fun SettingsScreen(
                         onCheckedChange = { onToggleBiometricLock(it) },
                         enabled = biometricAvailable || settings.biometricLockEnabled,
                     )
+                }
+            }
+        }
+
+        // Encrypted Card Vault
+        item {
+            LedgerCard {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(40.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(cs.primaryContainer),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.EnhancedEncryption,
+                                contentDescription = null,
+                                tint = cs.onPrimaryContainer,
+                                modifier = Modifier.size(21.dp),
+                            )
+                        }
+                        Column {
+                            Text(
+                                text = "Encrypted Card Vault",
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = cs.onSurface,
+                            )
+                            Text(
+                                text = "Store full card details encrypted on-device (excluded from JSON backups)",
+                                fontSize = 12.sp,
+                                color = cs.onSurfaceVariant,
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    FilledTonalButton(
+                        onClick = onOpenVault,
+                        shape = RoundedCornerShape(50),
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
+                        modifier = Modifier.height(36.dp),
+                    ) {
+                        Text("Open", fontSize = 13.sp)
+                    }
                 }
             }
         }
@@ -554,7 +610,7 @@ fun SettingsScreen(
                         )
                         Spacer(modifier = Modifier.height(6.dp))
                         Text(
-                            text = "CardLedger v2.3.0 · Native Android",
+                            text = "CardLedger v2.4.0 · Native Android",
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Medium,
                             color = cs.onSurfaceVariant.copy(alpha = 0.8f),
