@@ -124,6 +124,16 @@ enum class PaymentStatus {
     NO_BILL,
 }
 
+enum class RecurringKind(val wireValue: String, val label: String) {
+    SUBSCRIPTION("subscription", "Subscription"),
+    EMI("emi", "Card EMI");
+
+    companion object {
+        fun fromWire(raw: String?): RecurringKind =
+            if (raw.equals("emi", ignoreCase = true)) EMI else SUBSCRIPTION
+    }
+}
+
 enum class NavTab(val label: String, val pageTitle: String) {
     DASHBOARD("Dashboard", "Overview"),
     CARDS("Cards", "Credit Cards"),
@@ -149,7 +159,9 @@ data class AppSettings(
     val theme: ThemeMode = ThemeMode.DARK,
     val themePalette: AppThemePalette = AppThemePalette.OCEAN,
     val biometricLockEnabled: Boolean = false,
+    val billNotificationsEnabled: Boolean = false,
     val monthlyCardBudget: Double? = null,
+    val categoryBudgets: Map<SpendingCategory, Double> = emptyMap(),
 )
 
 data class CreditCard(
@@ -160,8 +172,33 @@ data class CreditCard(
     val billingDay: Int,
     val dueDay: Int,
     val dueDateOverride: String? = null,
+    val monthlyBudget: Double? = null,
     val colorToken: CardColorToken,
     val createdAt: String,
+)
+
+data class RecurringItem(
+    val id: String,
+    val name: String,
+    val kind: RecurringKind,
+    val amount: Double,
+    val cardId: String? = null,
+    val bankAccountId: String? = null,
+    val category: SpendingCategory = SpendingCategory.BILLS,
+    val dayOfMonth: Int = 1,
+    val startMonth: String, // YYYY-MM
+    val totalInstallments: Int? = null, // null for ongoing subscriptions
+    val completedInstallments: Int = 0,
+    val lastPostedMonth: String? = null, // YYYY-MM
+    val active: Boolean = true,
+    val createdAt: String,
+)
+
+data class CategoryBudgetProgress(
+    val category: SpendingCategory,
+    val spent: Double,
+    val limit: Double,
+    val percent: Double,
 )
 
 data class Transaction(
@@ -216,6 +253,10 @@ data class CardSummary(
     val creditSurplus: Double,
     val remainingLimit: Double?,
     val utilizationPercent: Double?,
+    val currentMonthSpend: Double = 0.0,
+    val monthlyBudgetPercent: Double? = null,
+    val activeEmiMonthly: Double = 0.0,
+    val remainingEmiCommitment: Double = 0.0,
     val currentCycle: BillingStatement,
     val latestStatement: BillingStatement?,
     val previousStatement: BillingStatement?,
@@ -247,6 +288,11 @@ data class DashboardSummary(
     val currentMonthOtherSpend: Double = 0.0,
     val monthlyBudgetLimit: Double? = null,
     val monthlyBudgetPercent: Double? = null,
+    val categoryBudgetProgress: List<CategoryBudgetProgress> = emptyList(),
+    val monthlyRecurringTotal: Double = 0.0,
+    val activeRecurringCount: Int = 0,
+    val pendingRecurringCount: Int = 0,
+    val unsettledOtherSpends: List<Transaction> = emptyList(),
     val cardSummaries: List<CardSummary>,
     val upcomingDueBills: List<UpcomingBillItem>,
 )
@@ -258,6 +304,7 @@ data class BackupPayload(
     val settings: AppSettings,
     val cards: List<CreditCard>,
     val transactions: List<Transaction>,
+    val recurringItems: List<RecurringItem> = emptyList(),
 )
 
 data class BankAccountInput(
@@ -274,7 +321,22 @@ data class CardInput(
     val billingDay: Int,
     val dueDay: Int,
     val dueDateOverride: String? = null,
+    val monthlyBudget: Double? = null,
     val colorToken: CardColorToken,
+)
+
+data class RecurringInput(
+    val id: String? = null,
+    val name: String,
+    val kind: RecurringKind,
+    val amount: Double,
+    val cardId: String? = null,
+    val bankAccountId: String? = null,
+    val category: SpendingCategory = SpendingCategory.BILLS,
+    val dayOfMonth: Int = 1,
+    val totalInstallments: Int? = null,
+    val completedInstallments: Int = 0,
+    val active: Boolean = true,
 )
 
 data class TransactionInput(

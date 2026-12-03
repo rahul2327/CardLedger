@@ -5,6 +5,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.rahul2327.cardledger.data.BackupValidationResult
 import com.rahul2327.cardledger.data.CardVaultStorage
+import com.rahul2327.cardledger.data.CsvExporter
 import com.rahul2327.cardledger.data.LocalStorage
 import com.rahul2327.cardledger.data.VaultLoadResult
 import com.rahul2327.cardledger.domain.FinanceEngine
@@ -17,12 +18,18 @@ import com.rahul2327.cardledger.model.CashbackDestination
 import com.rahul2327.cardledger.model.CreditCard
 import com.rahul2327.cardledger.model.CurrencyCode
 import com.rahul2327.cardledger.model.DashboardSummary
+import com.rahul2327.cardledger.model.RecurringInput
+import com.rahul2327.cardledger.model.RecurringItem
+import com.rahul2327.cardledger.model.RecurringKind
+import com.rahul2327.cardledger.model.SpendingCategory
 import com.rahul2327.cardledger.model.ThemeMode
 import com.rahul2327.cardledger.model.Transaction
 import com.rahul2327.cardledger.model.TransactionInput
 import com.rahul2327.cardledger.model.TransactionType
 import com.rahul2327.cardledger.model.VaultCard
 import com.rahul2327.cardledger.model.VaultCardInput
+import com.rahul2327.cardledger.notifications.BillReminderScheduler
+import com.rahul2327.cardledger.widget.CardLedgerWidgetProvider
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -38,6 +45,7 @@ data class CardLedgerUiState(
     val settings: AppSettings = FinanceEngine.createDefaultSettings(),
     val cards: List<CreditCard> = emptyList(),
     val transactions: List<Transaction> = emptyList(),
+    val recurringItems: List<RecurringItem> = emptyList(),
     val summary: DashboardSummary = FinanceEngine.computeDashboardSummary(
         FinanceEngine.createDefaultSettings(),
         emptyList(),
@@ -67,6 +75,14 @@ class CardLedgerViewModel(application: Application) : AndroidViewModel(applicati
     val isBiometricLockCached: Boolean
         get() = storage.isBiometricLockCached()
 
+    val isHideBalancesCached: Boolean
+        get() = storage.isHideBalancesCached()
+
+    fun setHideBalancesPreference(hidden: Boolean) {
+        storage.setHideBalancesCache(hidden)
+        CardLedgerWidgetProvider.requestUpdate(getApplication())
+    }
+
     init {
         viewModelScope.launch {
             val loaded = withContext(Dispatchers.IO) { storage.loadAll() }
@@ -77,13 +93,19 @@ class CardLedgerViewModel(application: Application) : AndroidViewModel(applicati
                 settings = loaded.settings,
                 cards = loaded.cards,
                 transactions = loaded.transactions,
+                recurringItems = loaded.recurringItems,
                 summary = FinanceEngine.computeDashboardSummary(
                     loaded.settings,
                     loaded.cards,
                     loaded.transactions,
                     today,
+                    loaded.recurringItems,
                 ),
             )
+            if (loaded.settings.billNotificationsEnabled) {
+                BillReminderScheduler.scheduleDailyCheck(getApplication())
+            }
+            CardLedgerWidgetProvider.requestUpdate(getApplication())
         }
     }
 
@@ -99,9 +121,11 @@ class CardLedgerViewModel(application: Application) : AndroidViewModel(applicati
                         it.cards,
                         it.transactions,
                         current,
+                        it.recurringItems,
                     ),
                 )
             }
+            CardLedgerWidgetProvider.requestUpdate(getApplication())
         }
     }
 
@@ -109,11 +133,15 @@ class CardLedgerViewModel(application: Application) : AndroidViewModel(applicati
         settings: AppSettings,
         cards: List<CreditCard>,
         transactions: List<Transaction>,
+        recurringItems: List<RecurringItem> = _uiState.value.recurringItems,
     ) {
         val sortedCards = cards.sortedBy { it.createdAt }
         val sortedTxs = LocalStorage.sortTransactions(transactions)
+        val sortedRecurring = recurringItems.sortedWith(
+            compareByDescending<RecurringItem> { it.active }.thenBy { it.dayOfMonth }.thenBy { it.name },
+        )
         val today = FinanceEngine.getTodayDateString()
-        val summary = FinanceEngine.computeDashboardSummary(settings, sortedCards, sortedTxs, today)
+        val summary = FinanceEngine.computeDashboardSummary(settings, sortedCards, sortedTxs, today, sortedRecurring)
 
         _uiState.value = CardLedgerUiState(
             isLoading = false,
@@ -121,11 +149,18 @@ class CardLedgerViewModel(application: Application) : AndroidViewModel(applicati
             settings = settings,
             cards = sortedCards,
             transactions = sortedTxs,
+            recurringItems = sortedRecurring,
             summary = summary,
         )
 
         viewModelScope.launch(Dispatchers.IO) {
-            storage.saveAll(settings, sortedCards, sortedTxs)
+            storage.saveAll(settings, sortedCards, sortedTxs, sortedRecurring)
+            CardLedgerWidgetProvider.requestUpdate(getApplication())
+            if (settings.billNotificationsEnabled) {
+                BillReminderScheduler.scheduleDailyCheck(getApplication())
+            } else {
+                BillReminderScheduler.cancelDailyCheck(getApplication())
+            }
         }
     }
 
@@ -195,14 +230,41 @@ class CardLedgerViewModel(application: Application) : AndroidViewModel(applicati
         )
     }
 
-    fun updateMonthlyCardBudget(limit: Double?) {
+    fun updateBillNotifications(enabled: Boolean) {
         val state = _uiState.value
-        val sanitized = limit?.takeIf { it.isFinite() && it > 0.0 && it <= FinanceEngine.MAX_AMOUNT }
-            ?.let { FinanceEngine.roundMoney(it) }
         commitAndPersist(
-            state.settings.copy(monthlyCardBudget = sanitized),
+            state.settings.copy(billNotificationsEnabled = enabled),
             state.cards,
             state.transactions,
+            state.recurringItems,
+        )
+    }
+
+    fun checkDueBillsNow(): Int =
+        BillReminderScheduler.checkAndNotifyDueBills(getApplication(), forceCheck = true)
+
+    fun updateBudgets(
+        monthlyCardBudget: Double?,
+        categoryBudgets: Map<SpendingCategory, Double>,
+    ) {
+        val state = _uiState.value
+        val sanitizedMonthly = monthlyCardBudget
+            ?.takeIf { it.isFinite() && it > 0.0 && it <= FinanceEngine.MAX_AMOUNT }
+            ?.let { FinanceEngine.roundMoney(it) }
+        val sanitizedCats = LinkedHashMap<SpendingCategory, Double>()
+        for ((cat, cap) in categoryBudgets) {
+            if (cap.isFinite() && cap > 0.0 && cap <= FinanceEngine.MAX_AMOUNT) {
+                sanitizedCats[cat] = FinanceEngine.roundMoney(cap)
+            }
+        }
+        commitAndPersist(
+            state.settings.copy(
+                monthlyCardBudget = sanitizedMonthly,
+                categoryBudgets = sanitizedCats,
+            ),
+            state.cards,
+            state.transactions,
+            state.recurringItems,
         )
     }
 
@@ -218,6 +280,9 @@ class CardLedgerViewModel(application: Application) : AndroidViewModel(applicati
             billingDay = input.billingDay,
             dueDay = input.dueDay,
             dueDateOverride = input.dueDateOverride?.trim()?.takeIf { FinanceEngine.isValidCalendarDate(it) },
+            monthlyBudget = input.monthlyBudget
+                ?.takeIf { it.isFinite() && it > 0.0 && it <= FinanceEngine.MAX_AMOUNT }
+                ?.let { FinanceEngine.roundMoney(it) },
             colorToken = input.colorToken,
             createdAt = existing?.createdAt ?: nowIso,
         )
@@ -226,7 +291,7 @@ class CardLedgerViewModel(application: Application) : AndroidViewModel(applicati
         } else {
             state.cards + record
         }
-        commitAndPersist(state.settings, nextCards, state.transactions)
+        commitAndPersist(state.settings, nextCards, state.transactions, state.recurringItems)
         return record
     }
 
@@ -234,7 +299,210 @@ class CardLedgerViewModel(application: Application) : AndroidViewModel(applicati
         val state = _uiState.value
         val nextCards = state.cards.filterNot { it.id == cardId }
         val nextTxs = state.transactions.filterNot { it.cardId == cardId }
-        commitAndPersist(state.settings, nextCards, nextTxs)
+        val nextRecurring = state.recurringItems.filterNot { it.cardId == cardId }
+        commitAndPersist(state.settings, nextCards, nextTxs, nextRecurring)
+    }
+
+    fun saveRecurringItem(input: RecurringInput): RecurringItem {
+        val state = _uiState.value
+        val nowIso = FinanceEngine.nowIsoString()
+        val currentMonth = state.todayDate.take(7)
+        val existing = input.id?.let { id -> state.recurringItems.firstOrNull { it.id == id } }
+        val validCardId = input.cardId?.takeIf { id -> state.cards.any { it.id == id } }
+        val validBankId = if (validCardId == null) {
+            input.bankAccountId?.takeIf { id -> state.settings.bankAccounts.any { it.id == id } }
+                ?: state.settings.bankAccounts.firstOrNull()?.id
+        } else {
+            null
+        }
+        val totalInst = if (input.kind == RecurringKind.EMI) {
+            (input.totalInstallments ?: 6).coerceIn(1, 120)
+        } else {
+            null
+        }
+        val completedInst = if (input.kind == RecurringKind.EMI && totalInst != null) {
+            input.completedInstallments.coerceIn(0, totalInst)
+        } else {
+            0
+        }
+        val record = RecurringItem(
+            id = existing?.id ?: newId("rec"),
+            name = input.name.trim().take(60).ifEmpty { "Recurring Spend" },
+            kind = input.kind,
+            amount = FinanceEngine.roundMoney(input.amount),
+            cardId = validCardId,
+            bankAccountId = validBankId,
+            category = input.category,
+            dayOfMonth = input.dayOfMonth.coerceIn(1, 31),
+            startMonth = existing?.startMonth ?: currentMonth,
+            totalInstallments = totalInst,
+            completedInstallments = completedInst,
+            lastPostedMonth = existing?.lastPostedMonth,
+            active = input.active && (totalInst == null || completedInst < totalInst),
+            createdAt = existing?.createdAt ?: nowIso,
+        )
+        val nextList = if (existing != null) {
+            state.recurringItems.map { if (it.id == record.id) record else it }
+        } else {
+            state.recurringItems + record
+        }
+        commitAndPersist(state.settings, state.cards, state.transactions, nextList)
+        return record
+    }
+
+    fun deleteRecurringItem(itemId: String) {
+        val state = _uiState.value
+        val nextList = state.recurringItems.filterNot { it.id == itemId }
+        commitAndPersist(state.settings, state.cards, state.transactions, nextList)
+    }
+
+    fun toggleRecurringActive(itemId: String) {
+        val state = _uiState.value
+        val nextList = state.recurringItems.map { item ->
+            if (item.id == itemId) item.copy(active = !item.active) else item
+        }
+        commitAndPersist(state.settings, state.cards, state.transactions, nextList)
+    }
+
+    fun logRecurringForCurrentMonth(itemId: String): Transaction? {
+        val state = _uiState.value
+        val item = state.recurringItems.firstOrNull { it.id == itemId } ?: return null
+        val todayParts = FinanceEngine.parseDateParts(state.todayDate)
+        val currentMonthKey = state.todayDate.take(7)
+        val txDate = FinanceEngine.clampDayToMonth(todayParts.year, todayParts.month, item.dayOfMonth)
+        val nowIso = FinanceEngine.nowIsoString()
+
+        val isCard = !item.cardId.isNullOrBlank() && state.cards.any { it.id == item.cardId }
+        val accounts = state.settings.bankAccounts
+        val resolvedBankId = if (!isCard) {
+            item.bankAccountId?.takeIf { id -> accounts.any { it.id == id } }
+                ?: accounts.firstOrNull()?.id
+        } else {
+            null
+        }
+
+        val nextCompleted = if (item.kind == RecurringKind.EMI) {
+            val total = item.totalInstallments ?: Int.MAX_VALUE
+            (item.completedInstallments + 1).coerceAtMost(total)
+        } else {
+            item.completedInstallments
+        }
+        val descLabel = if (item.kind == RecurringKind.EMI && item.totalInstallments != null) {
+            "${item.name} (EMI $nextCompleted/${item.totalInstallments})"
+        } else {
+            item.name
+        }
+
+        val tx = Transaction(
+            id = newId("tx"),
+            cardId = if (isCard) item.cardId!! else "",
+            type = if (isCard) TransactionType.SPEND else TransactionType.BANK_SPEND,
+            amount = FinanceEngine.roundMoney(item.amount),
+            description = descLabel.take(120),
+            category = item.category,
+            date = txDate,
+            deductFromBank = if (!isCard) resolvedBankId != null else null,
+            bankAccountId = resolvedBankId,
+            createdAt = nowIso,
+            updatedAt = nowIso,
+        )
+
+        val nextSettings = if (!isCard && resolvedBankId != null) {
+            val mutableAccounts = accounts.toMutableList()
+            val idx = mutableAccounts.indexOfFirst { it.id == resolvedBankId }
+            if (idx >= 0) {
+                mutableAccounts[idx] = mutableAccounts[idx].copy(
+                    balance = FinanceEngine.roundMoney(mutableAccounts[idx].balance - tx.amount),
+                    updatedAt = nowIso,
+                )
+                val (total, bankName, normalized) = FinanceEngine.buildBankSummaryFields(mutableAccounts, nowIso)
+                state.settings.copy(
+                    bankBalance = total,
+                    bankName = bankName,
+                    bankUpdatedAt = nowIso,
+                    bankAccounts = normalized,
+                )
+            } else {
+                state.settings
+            }
+        } else {
+            state.settings
+        }
+
+        val stillActive = if (item.kind == RecurringKind.EMI && item.totalInstallments != null) {
+            nextCompleted < item.totalInstallments
+        } else {
+            item.active
+        }
+
+        val nextRecurring = state.recurringItems.map { rec ->
+            if (rec.id == item.id) {
+                rec.copy(
+                    completedInstallments = nextCompleted,
+                    lastPostedMonth = currentMonthKey,
+                    active = stillActive,
+                )
+            } else {
+                rec
+            }
+        }
+
+        commitAndPersist(nextSettings, state.cards, listOf(tx) + state.transactions, nextRecurring)
+        return tx
+    }
+
+    fun settleOtherSpend(
+        txId: String,
+        creditToBank: Boolean,
+        bankAccountId: String?,
+    ): Boolean {
+        val state = _uiState.value
+        val target = state.transactions.firstOrNull { it.id == txId } ?: return false
+        if (target.type != TransactionType.SPEND || !target.paidByOther || target.reimbursed) return false
+
+        val nowIso = FinanceEngine.nowIsoString()
+        val updatedTarget = target.copy(reimbursed = true, updatedAt = nowIso)
+        val mutableTxs = state.transactions.map { if (it.id == target.id) updatedTarget else it }.toMutableList()
+
+        var nextSettings = state.settings
+        if (creditToBank && state.settings.bankAccounts.isNotEmpty()) {
+            val mutableAccounts = state.settings.bankAccounts.toMutableList()
+            val resolvedBank = bankAccountId?.let { id -> mutableAccounts.firstOrNull { it.id == id } }
+                ?: mutableAccounts.firstOrNull()
+            if (resolvedBank != null) {
+                val idx = mutableAccounts.indexOfFirst { it.id == resolvedBank.id }
+                if (idx >= 0) {
+                    mutableAccounts[idx] = mutableAccounts[idx].copy(
+                        balance = FinanceEngine.roundMoney(mutableAccounts[idx].balance + target.amount),
+                        updatedAt = nowIso,
+                    )
+                    val (total, bankName, normalized) = FinanceEngine.buildBankSummaryFields(mutableAccounts, nowIso)
+                    nextSettings = state.settings.copy(
+                        bankBalance = total,
+                        bankName = bankName,
+                        bankUpdatedAt = nowIso,
+                        bankAccounts = normalized,
+                    )
+                    val who = target.otherPersonName?.takeIf { it.isNotBlank() } ?: "Friend"
+                    val creditTx = Transaction(
+                        id = newId("tx"),
+                        cardId = "",
+                        type = TransactionType.BANK_CREDIT,
+                        amount = FinanceEngine.roundMoney(target.amount),
+                        description = "Repayment from $who (${target.description})".take(120),
+                        date = state.todayDate,
+                        deductFromBank = true,
+                        bankAccountId = resolvedBank.id,
+                        createdAt = nowIso,
+                        updatedAt = nowIso,
+                    )
+                    mutableTxs.add(0, creditTx)
+                }
+            }
+        }
+
+        commitAndPersist(nextSettings, state.cards, mutableTxs, state.recurringItems)
+        return true
     }
 
     fun saveTransaction(input: TransactionInput): Transaction {
@@ -391,7 +659,17 @@ class CardLedgerViewModel(application: Application) : AndroidViewModel(applicati
 
     fun exportBackupJson(): String {
         val state = _uiState.value
-        return LocalStorage.buildBackupJson(state.settings, state.cards, state.transactions)
+        return LocalStorage.buildBackupJson(state.settings, state.cards, state.transactions, state.recurringItems)
+    }
+
+    fun exportTransactionsCsv(list: List<Transaction> = _uiState.value.transactions): String {
+        val state = _uiState.value
+        return CsvExporter.buildTransactionsCsv(state.settings, state.cards, list)
+    }
+
+    fun exportMonthlySummaryCsv(): String {
+        val state = _uiState.value
+        return CsvExporter.buildMonthlySummaryCsv(state.settings, state.transactions)
     }
 
     fun importBackupJson(rawJson: String): BackupValidationResult {
@@ -401,6 +679,7 @@ class CardLedgerViewModel(application: Application) : AndroidViewModel(applicati
                 result.payload.settings,
                 result.payload.cards,
                 result.payload.transactions,
+                result.payload.recurringItems,
             )
         }
         return result
@@ -413,9 +692,11 @@ class CardLedgerViewModel(application: Application) : AndroidViewModel(applicati
             settings.copy(
                 themePalette = current.themePalette,
                 biometricLockEnabled = current.biometricLockEnabled,
+                billNotificationsEnabled = current.billNotificationsEnabled,
             ),
             cards,
             transactions,
+            emptyList(),
         )
     }
 
@@ -531,6 +812,6 @@ class CardLedgerViewModel(application: Application) : AndroidViewModel(applicati
         viewModelScope.launch(Dispatchers.IO) {
             vaultStorage.clearVault()
         }
-        commitAndPersist(reset, emptyList(), emptyList())
+        commitAndPersist(reset, emptyList(), emptyList(), emptyList())
     }
 }

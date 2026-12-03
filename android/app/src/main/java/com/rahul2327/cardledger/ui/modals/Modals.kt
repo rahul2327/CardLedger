@@ -41,6 +41,7 @@ import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Fingerprint
 import androidx.compose.material.icons.rounded.Group
 import androidx.compose.material.icons.rounded.Payments
+import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.TrackChanges
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -89,6 +90,9 @@ import com.rahul2327.cardledger.model.CardSummary
 import com.rahul2327.cardledger.model.CashbackDestination
 import com.rahul2327.cardledger.model.CreditCard
 import com.rahul2327.cardledger.model.CurrencyCode
+import com.rahul2327.cardledger.model.RecurringInput
+import com.rahul2327.cardledger.model.RecurringItem
+import com.rahul2327.cardledger.model.RecurringKind
 import com.rahul2327.cardledger.model.SpendingCategory
 import com.rahul2327.cardledger.model.Transaction
 import com.rahul2327.cardledger.model.TransactionInput
@@ -1180,6 +1184,7 @@ fun CardFormSheet(
     var name by remember { mutableStateOf(editingCard?.name ?: "") }
     var lastFour by remember { mutableStateOf(editingCard?.lastFour ?: "") }
     var limitText by remember { mutableStateOf(editingCard?.limit?.let { formatInputNumber(it) } ?: "") }
+    var monthlyBudgetText by remember { mutableStateOf(editingCard?.monthlyBudget?.let { formatInputNumber(it) } ?: "") }
     var billingDayText by remember { mutableStateOf((editingCard?.billingDay ?: 15).toString()) }
     var dueDayText by remember { mutableStateOf((editingCard?.dueDay ?: 5).toString()) }
     var dueDateOverride by remember { mutableStateOf(editingCard?.dueDateOverride ?: "") }
@@ -1257,6 +1262,17 @@ fun CardFormSheet(
                     modifier = Modifier.weight(1.2f),
                 )
             }
+
+            OutlinedTextField(
+                value = monthlyBudgetText,
+                onValueChange = { monthlyBudgetText = it; errorText = null },
+                label = { Text("Monthly Spend Cap for Card (${currency.symbol}, Optional)") },
+                placeholder = { Text("Alerts you at 80% & 100% spend on this card") },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                singleLine = true,
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier.fillMaxWidth(),
+            )
 
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
@@ -1447,6 +1463,7 @@ fun CardFormSheet(
                         val bDay = billingDayText.toIntOrNull()
                         val dDay = dueDayText.toIntOrNull()
                         val parsedLimit = limitText.trim().replace(",", "").takeIf { it.isNotEmpty() }?.toDoubleOrNull()
+                        val parsedCardBudget = monthlyBudgetText.trim().replace(",", "").takeIf { it.isNotEmpty() }?.toDoubleOrNull()
 
                         if (trimmedName.isEmpty()) {
                             errorText = "Card name is required."
@@ -1460,6 +1477,10 @@ fun CardFormSheet(
                             errorText = "Credit limit must be a positive number."
                             return@Button
                         }
+                        if (monthlyBudgetText.trim().isNotEmpty() && (parsedCardBudget == null || parsedCardBudget <= 0.0)) {
+                            errorText = "Card monthly spend cap must be a positive number."
+                            return@Button
+                        }
 
                         onSave(
                             CardInput(
@@ -1470,6 +1491,7 @@ fun CardFormSheet(
                                 billingDay = bDay,
                                 dueDay = dDay,
                                 dueDateOverride = validDueOverride,
+                                monthlyBudget = parsedCardBudget,
                                 colorToken = colorToken,
                             ),
                         )
@@ -1948,11 +1970,12 @@ fun AppLockScreen(
 @Composable
 fun BudgetLimitSheet(
     currentLimit: Double?,
+    currentCategoryBudgets: Map<SpendingCategory, Double>,
     currentMonthSpend: Double,
     currentMonthOtherSpend: Double,
     currency: CurrencyCode,
     onDismiss: () -> Unit,
-    onSave: (Double?) -> Unit,
+    onSave: (Double?, Map<SpendingCategory, Double>) -> Unit,
 ) {
     val extras = LocalCardLedgerColors.current
     val cs = MaterialTheme.colorScheme
@@ -1961,6 +1984,14 @@ fun BudgetLimitSheet(
     var limitText by remember {
         mutableStateOf(currentLimit?.takeIf { it > 0.0 }?.let { formatInputNumber(it) } ?: "")
     }
+    var categoryTexts by remember {
+        mutableStateOf(
+            SpendingCategory.entries.associateWith { cat ->
+                currentCategoryBudgets[cat]?.takeIf { it > 0.0 }?.let { formatInputNumber(it) } ?: ""
+            },
+        )
+    }
+    var showCategoryCaps by remember { mutableStateOf(currentCategoryBudgets.isNotEmpty()) }
     var errorText by remember { mutableStateOf<String?>(null) }
 
     val parsedLimit = limitText.trim().replace(",", "").toDoubleOrNull()
@@ -2007,13 +2038,13 @@ fun BudgetLimitSheet(
                 }
                 Column {
                     Text(
-                        text = "Monthly Card Budget",
+                        text = "Monthly Budgets",
                         fontSize = 20.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = cs.onSurface,
                     )
                     Text(
-                        text = "Track your monthly spending across all credit cards",
+                        text = "Overall card cap & per-category spending limits",
                         fontSize = 12.sp,
                         color = cs.onSurfaceVariant,
                     )
@@ -2082,7 +2113,7 @@ fun BudgetLimitSheet(
                     limitText = it
                     errorText = null
                 },
-                label = { Text("Monthly Limit (${currency.symbol})") },
+                label = { Text("Overall Card Monthly Limit (${currency.symbol})") },
                 placeholder = { Text("e.g. ${formatInputNumber(presets[1])}") },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 singleLine = true,
@@ -2127,11 +2158,82 @@ fun BudgetLimitSheet(
                 }
             }
 
-            Text(
-                text = "You'll see an alert on the Dashboard once spending reaches 80% of this limit.",
-                fontSize = 12.sp,
-                color = cs.onSurfaceVariant,
-            )
+            // Category Monthly Caps (Collapsible section)
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = extras.surfaceLow,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable { showCategoryCaps = !showCategoryCaps }
+                            .padding(vertical = 2.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Category Spending Caps (Optional)",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = cs.onSurface,
+                            )
+                            Text(
+                                text = "Set monthly limits for Food, Shopping, Fuel, Bills & more",
+                                fontSize = 11.sp,
+                                color = cs.onSurfaceVariant,
+                            )
+                        }
+                        Text(
+                            text = if (showCategoryCaps) "Hide" else "Configure",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = cs.primary,
+                        )
+                    }
+
+                    if (showCategoryCaps) {
+                        SpendingCategory.entries.forEach { cat ->
+                            val dotColor = cat.chartColor(extras.isDark)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(10.dp)
+                                        .clip(CircleShape)
+                                        .background(dotColor),
+                                )
+                                Text(
+                                    text = cat.label,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = cs.onSurface,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                OutlinedTextField(
+                                    value = categoryTexts[cat] ?: "",
+                                    onValueChange = { next ->
+                                        categoryTexts = categoryTexts.toMutableMap().apply { put(cat, next) }
+                                        errorText = null
+                                    },
+                                    placeholder = { Text("No cap", fontSize = 11.sp) },
+                                    prefix = { Text(currency.symbol, fontSize = 12.sp) },
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                    singleLine = true,
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier.width(126.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
 
             if (errorText != null) {
                 Text(
@@ -2141,12 +2243,12 @@ fun BudgetLimitSheet(
                 )
             }
 
-            if (currentLimit != null && currentLimit > 0.0) {
+            if ((currentLimit != null && currentLimit > 0.0) || currentCategoryBudgets.isNotEmpty()) {
                 TextButton(
-                    onClick = { onSave(null) },
+                    onClick = { onSave(null, emptyMap()) },
                     modifier = Modifier.align(Alignment.Start),
                 ) {
-                    Text("Remove Monthly Limit", color = cs.error, fontSize = 13.sp)
+                    Text("Clear All Budgets", color = cs.error, fontSize = 13.sp)
                 }
             }
 
@@ -2163,15 +2265,29 @@ fun BudgetLimitSheet(
                 }
                 Button(
                     onClick = {
-                        if (limitText.trim().isEmpty()) {
-                            onSave(null)
-                            return@Button
+                        val finalMonthly: Double? = if (limitText.trim().isEmpty()) {
+                            null
+                        } else {
+                            if (parsedLimit == null || parsedLimit <= 0.0 || parsedLimit > FinanceEngine.MAX_AMOUNT) {
+                                errorText = "Enter a valid monthly card limit greater than 0."
+                                return@Button
+                            }
+                            FinanceEngine.roundMoney(parsedLimit)
                         }
-                        if (parsedLimit == null || parsedLimit <= 0.0 || parsedLimit > FinanceEngine.MAX_AMOUNT) {
-                            errorText = "Enter a valid budget greater than 0."
-                            return@Button
+
+                        val finalCategoryCaps = LinkedHashMap<SpendingCategory, Double>()
+                        for (cat in SpendingCategory.entries) {
+                            val raw = (categoryTexts[cat] ?: "").trim().replace(",", "")
+                            if (raw.isEmpty()) continue
+                            val parsed = raw.toDoubleOrNull()
+                            if (parsed == null || parsed <= 0.0 || parsed > FinanceEngine.MAX_AMOUNT) {
+                                errorText = "Enter a valid limit for ${cat.label}."
+                                return@Button
+                            }
+                            finalCategoryCaps[cat] = FinanceEngine.roundMoney(parsed)
                         }
-                        onSave(FinanceEngine.roundMoney(parsedLimit))
+
+                        onSave(finalMonthly, finalCategoryCaps)
                     },
                     shape = RoundedCornerShape(50),
                     colors = ButtonDefaults.buttonColors(
@@ -2180,10 +2296,470 @@ fun BudgetLimitSheet(
                     ),
                     modifier = Modifier.weight(1f),
                 ) {
-                    Text("Save Limit")
+                    Text("Save Budgets")
                 }
             }
         }
     }
 }
+
+@Composable
+fun SettleOtherSpendDialog(
+    tx: Transaction,
+    bankAccounts: List<BankAccount>,
+    currency: CurrencyCode,
+    onDismiss: () -> Unit,
+    onConfirm: (creditToBank: Boolean, bankAccountId: String?) -> Unit,
+) {
+    val cs = MaterialTheme.colorScheme
+    val extras = LocalCardLedgerColors.current
+    val who = tx.otherPersonName?.takeIf { it.isNotBlank() } ?: "Someone else"
+    var creditToBank by remember(tx.id) { mutableStateOf(bankAccounts.isNotEmpty()) }
+    var selectedBankId by remember(tx.id) { mutableStateOf(bankAccounts.firstOrNull()?.id ?: "") }
+    var bankMenuOpen by remember { mutableStateOf(false) }
+    val selectedBank = bankAccounts.firstOrNull { it.id == selectedBankId } ?: bankAccounts.firstOrNull()
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Mark as Settled?") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(
+                    text = "$who repaid ${FinanceEngine.formatMoney(tx.amount, currency)} for \"${tx.description}\"?",
+                    fontSize = 14.sp,
+                )
+                if (bankAccounts.isNotEmpty()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable { creditToBank = !creditToBank },
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Checkbox(checked = creditToBank, onCheckedChange = { creditToBank = it })
+                        Text(
+                            text = "Add ${FinanceEngine.formatMoney(tx.amount, currency)} to bank balance & log Received entry",
+                            fontSize = 13.sp,
+                            color = cs.onSurface,
+                        )
+                    }
+                    if (creditToBank && selectedBank != null) {
+                        Box(modifier = Modifier.fillMaxWidth()) {
+                            SelectorField(
+                                label = "Credit To Bank Account",
+                                value = "${selectedBank.name} (${FinanceEngine.formatMoney(selectedBank.balance, currency)})",
+                                onClick = { bankMenuOpen = true },
+                            )
+                            DropdownMenu(
+                                expanded = bankMenuOpen,
+                                onDismissRequest = { bankMenuOpen = false },
+                            ) {
+                                bankAccounts.forEach { acc ->
+                                    DropdownMenuItem(
+                                        text = { Text("${acc.name} · ${FinanceEngine.formatMoney(acc.balance, currency)}") },
+                                        onClick = {
+                                            selectedBankId = acc.id
+                                            bankMenuOpen = false
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    Text(
+                        text = "Tip: Add a bank account to also auto-credit repayments into your bank balance.",
+                        fontSize = 12.sp,
+                        color = extras.success,
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onConfirm(creditToBank, selectedBank?.id) },
+                shape = RoundedCornerShape(50),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = extras.successContainer,
+                    contentColor = extras.onSuccessContainer,
+                ),
+            ) {
+                Text("Mark Paid")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel")
+            }
+        },
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+fun RecurringFormSheet(
+    editingItem: RecurringItem?,
+    cards: List<CreditCard>,
+    bankAccounts: List<BankAccount>,
+    currency: CurrencyCode,
+    onDismiss: () -> Unit,
+    onSave: (RecurringInput) -> Unit,
+) {
+    val extras = LocalCardLedgerColors.current
+    val cs = MaterialTheme.colorScheme
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+
+    var kind by remember { mutableStateOf(editingItem?.kind ?: RecurringKind.EMI) }
+    var name by remember { mutableStateOf(editingItem?.name ?: "") }
+    var amountText by remember { mutableStateOf(editingItem?.amount?.let { formatInputNumber(it) } ?: "") }
+    var useCard by remember {
+        mutableStateOf(
+            when {
+                editingItem != null -> !editingItem.cardId.isNullOrBlank()
+                else -> cards.isNotEmpty()
+            },
+        )
+    }
+    var selectedCardId by remember {
+        mutableStateOf(
+            editingItem?.cardId?.takeIf { id -> cards.any { it.id == id } }
+                ?: cards.firstOrNull()?.id
+                ?: "",
+        )
+    }
+    var selectedBankId by remember {
+        mutableStateOf(
+            editingItem?.bankAccountId?.takeIf { id -> bankAccounts.any { it.id == id } }
+                ?: bankAccounts.firstOrNull()?.id
+                ?: "",
+        )
+    }
+    var category by remember { mutableStateOf(editingItem?.category ?: SpendingCategory.BILLS) }
+    var dayText by remember { mutableStateOf((editingItem?.dayOfMonth ?: 5).toString()) }
+    var totalInstText by remember { mutableStateOf((editingItem?.totalInstallments ?: 6).toString()) }
+    var completedInstText by remember { mutableStateOf((editingItem?.completedInstallments ?: 0).toString()) }
+    var errorText by remember { mutableStateOf<String?>(null) }
+
+    var cardMenuOpen by remember { mutableStateOf(false) }
+    var bankMenuOpen by remember { mutableStateOf(false) }
+
+    val selectedCard = cards.firstOrNull { it.id == selectedCardId }
+    val selectedBank = bankAccounts.firstOrNull { it.id == selectedBankId } ?: bankAccounts.firstOrNull()
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = extras.surfaceCard,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .imePadding()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(cs.primaryContainer),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Repeat,
+                        contentDescription = null,
+                        tint = cs.onPrimaryContainer,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+                Column {
+                    Text(
+                        text = if (editingItem != null) "Edit Recurring / EMI" else "Add Recurring / EMI",
+                        fontSize = 20.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = cs.onSurface,
+                    )
+                    Text(
+                        text = "Track monthly subscriptions & card EMI commitments",
+                        fontSize = 12.sp,
+                        color = cs.onSurfaceVariant,
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                TypeChipButton(
+                    label = "Card EMI",
+                    icon = Icons.Rounded.CreditCard,
+                    selected = kind == RecurringKind.EMI,
+                    modifier = Modifier.weight(1f),
+                    onClick = {
+                        kind = RecurringKind.EMI
+                        if (cards.isNotEmpty()) useCard = true
+                        errorText = null
+                    },
+                )
+                TypeChipButton(
+                    label = "Subscription",
+                    icon = Icons.Rounded.Repeat,
+                    selected = kind == RecurringKind.SUBSCRIPTION,
+                    modifier = Modifier.weight(1f),
+                    onClick = {
+                        kind = RecurringKind.SUBSCRIPTION
+                        errorText = null
+                    },
+                )
+            }
+
+            OutlinedTextField(
+                value = name,
+                onValueChange = { name = it; errorText = null },
+                label = {
+                    Text(if (kind == RecurringKind.EMI) "EMI Name (e.g. Phone EMI, Laptop)" else "Name (e.g. Netflix, Fiber, Gym)")
+                },
+                singleLine = true,
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier.fillMaxWidth(),
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                OutlinedTextField(
+                    value = amountText,
+                    onValueChange = { amountText = it; errorText = null },
+                    label = { Text("Monthly (${currency.symbol})") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    singleLine = true,
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier.weight(1.2f),
+                )
+                OutlinedTextField(
+                    value = dayText,
+                    onValueChange = { dayText = it.filter { ch -> ch.isDigit() }.take(2); errorText = null },
+                    label = { Text("Day (1–31)") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    singleLine = true,
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier.weight(0.8f),
+                )
+            }
+
+            if (kind == RecurringKind.EMI) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    OutlinedTextField(
+                        value = totalInstText,
+                        onValueChange = { totalInstText = it.filter { ch -> ch.isDigit() }.take(3); errorText = null },
+                        label = { Text("Total Months") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true,
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier.weight(1f),
+                    )
+                    OutlinedTextField(
+                        value = completedInstText,
+                        onValueChange = { completedInstText = it.filter { ch -> ch.isDigit() }.take(3); errorText = null },
+                        label = { Text("Already Paid") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true,
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                val mAmt = amountText.trim().replace(",", "").toDoubleOrNull()
+                val tInst = totalInstText.toIntOrNull()
+                val cInst = completedInstText.toIntOrNull() ?: 0
+                if (mAmt != null && mAmt > 0.0 && tInst != null && tInst > 0) {
+                    val remMonths = (tInst - cInst).coerceAtLeast(0)
+                    val remTotal = FinanceEngine.roundMoney(remMonths * mAmt)
+                    Text(
+                        text = "$remMonths installments left · ${FinanceEngine.formatMoney(remTotal, currency)} remaining EMI principal",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = cs.primary,
+                    )
+                }
+            }
+
+            // Source switcher: Card vs Bank
+            if (cards.isNotEmpty() && bankAccounts.isNotEmpty()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    DestinationPill(
+                        label = "Credit Card",
+                        selected = useCard,
+                        modifier = Modifier.weight(1f),
+                        onClick = { useCard = true },
+                    )
+                    DestinationPill(
+                        label = "Bank / UPI",
+                        selected = !useCard,
+                        modifier = Modifier.weight(1f),
+                        onClick = { useCard = false },
+                    )
+                }
+            }
+
+            if (useCard && cards.isNotEmpty()) {
+                Box(modifier = Modifier.fillMaxWidth()) {
+                    SelectorField(
+                        label = "Billed To Credit Card",
+                        value = selectedCard?.name ?: "Select card",
+                        onClick = { cardMenuOpen = true },
+                    )
+                    DropdownMenu(
+                        expanded = cardMenuOpen,
+                        onDismissRequest = { cardMenuOpen = false },
+                    ) {
+                        cards.forEach { c ->
+                            DropdownMenuItem(
+                                text = { Text(c.name) },
+                                onClick = {
+                                    selectedCardId = c.id
+                                    cardMenuOpen = false
+                                },
+                            )
+                        }
+                    }
+                }
+            } else if (bankAccounts.isNotEmpty()) {
+                Box(modifier = Modifier.fillMaxWidth()) {
+                    SelectorField(
+                        label = "Debited From Bank Account",
+                        value = selectedBank?.name ?: "Select bank account",
+                        onClick = { bankMenuOpen = true },
+                    )
+                    DropdownMenu(
+                        expanded = bankMenuOpen,
+                        onDismissRequest = { bankMenuOpen = false },
+                    ) {
+                        bankAccounts.forEach { acc ->
+                            DropdownMenuItem(
+                                text = { Text(acc.name) },
+                                onClick = {
+                                    selectedBankId = acc.id
+                                    bankMenuOpen = false
+                                },
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Category chips
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("Category", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = cs.onSurfaceVariant)
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    SpendingCategory.entries.forEach { cat ->
+                        val selected = category == cat
+                        Surface(
+                            modifier = Modifier.clickable { category = cat },
+                            shape = RoundedCornerShape(50),
+                            color = if (selected) cs.primaryContainer else extras.surfaceHigh,
+                        ) {
+                            Text(
+                                text = cat.shortLabel,
+                                fontSize = 12.sp,
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                color = if (selected) cs.onPrimaryContainer else cs.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (errorText != null) {
+                Text(text = errorText!!, fontSize = 12.sp, color = cs.error)
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                OutlinedButton(
+                    onClick = onDismiss,
+                    shape = RoundedCornerShape(50),
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text("Cancel")
+                }
+                Button(
+                    onClick = {
+                        val trimmedName = name.trim()
+                        val parsedAmount = amountText.trim().replace(",", "").toDoubleOrNull()
+                        val parsedDay = dayText.toIntOrNull()
+                        val parsedTotal = totalInstText.toIntOrNull()
+                        val parsedCompleted = completedInstText.toIntOrNull() ?: 0
+
+                        if (trimmedName.isEmpty()) {
+                            errorText = "Enter a name for this recurring item."
+                            return@Button
+                        }
+                        if (parsedAmount == null || parsedAmount <= 0.0 || parsedAmount > FinanceEngine.MAX_AMOUNT) {
+                            errorText = "Enter a valid monthly amount."
+                            return@Button
+                        }
+                        if (parsedDay == null || parsedDay !in 1..31) {
+                            errorText = "Billing day must be between 1 and 31."
+                            return@Button
+                        }
+                        if (kind == RecurringKind.EMI && (parsedTotal == null || parsedTotal !in 1..120)) {
+                            errorText = "Total EMI months must be between 1 and 120."
+                            return@Button
+                        }
+                        if (useCard && selectedCard == null) {
+                            errorText = "Add or select a credit card first."
+                            return@Button
+                        }
+
+                        onSave(
+                            RecurringInput(
+                                id = editingItem?.id,
+                                name = trimmedName,
+                                kind = kind,
+                                amount = parsedAmount,
+                                cardId = if (useCard) selectedCard?.id else null,
+                                bankAccountId = if (!useCard) selectedBank?.id else null,
+                                category = category,
+                                dayOfMonth = parsedDay,
+                                totalInstallments = if (kind == RecurringKind.EMI) parsedTotal else null,
+                                completedInstallments = if (kind == RecurringKind.EMI) parsedCompleted else 0,
+                                active = editingItem?.active ?: true,
+                            ),
+                        )
+                    },
+                    shape = RoundedCornerShape(50),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = cs.primaryContainer,
+                        contentColor = cs.onPrimaryContainer,
+                    ),
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text(if (editingItem != null) "Save Changes" else "Save")
+                }
+            }
+        }
+    }
+}
+
 

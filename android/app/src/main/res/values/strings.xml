@@ -4,4 +4,5 @@
     <string name="title_activity_main">CardLedger</string>
     <string name="package_name">com.rahul2327.cardledger</string>
     <string name="custom_url_scheme">com.rahul2327.cardledger</string>
+    <string name="widget_description">Net available balance, credit card dues, next due date, and quick add.</string>
 </resources>

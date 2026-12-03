@@ -5,7 +5,10 @@ import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.Context
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.os.PersistableBundle
+import android.os.SystemClock
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -102,17 +105,66 @@ import com.rahul2327.cardledger.ui.theme.LocalCardLedgerColors
 import com.rahul2327.cardledger.ui.theme.MonoFontFamily
 import com.rahul2327.cardledger.ui.theme.swatchColor
 import com.rahul2327.cardledger.viewmodel.VaultUiState
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-private fun copySensitiveToClipboard(context: Context, label: String, value: String) {
-    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return
-    val clip = ClipData.newPlainText(label, value)
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-        clip.description.extras = PersistableBundle().apply {
-            putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true)
+private object VaultClipboardGuard {
+    private const val AUTO_CLEAR_MS = 30_000L
+    private val handler = Handler(Looper.getMainLooper())
+    private var pendingRunnable: Runnable? = null
+    private var lastCopiedValue: String? = null
+    var expiresAtElapsedMs: Long = 0L
+        private set
+
+    fun copyWithAutoClear(context: Context, label: String, value: String): Long {
+        val appContext = context.applicationContext
+        val cm = appContext.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return 0L
+        val clip = ClipData.newPlainText(label, value)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            clip.description.extras = PersistableBundle().apply {
+                putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true)
+            }
+        }
+        cm.setPrimaryClip(clip)
+        lastCopiedValue = value
+
+        pendingRunnable?.let { handler.removeCallbacks(it) }
+        val expiry = SystemClock.elapsedRealtime() + AUTO_CLEAR_MS
+        expiresAtElapsedMs = expiry
+        val runnable = Runnable {
+            clearIfMatching(appContext)
+        }
+        pendingRunnable = runnable
+        handler.postDelayed(runnable, AUTO_CLEAR_MS)
+        return expiry
+    }
+
+    fun clearNow(context: Context) {
+        pendingRunnable?.let { handler.removeCallbacks(it) }
+        pendingRunnable = null
+        expiresAtElapsedMs = 0L
+        clearIfMatching(context.applicationContext)
+    }
+
+    private fun clearIfMatching(appContext: Context) {
+        val expected = lastCopiedValue ?: return
+        lastCopiedValue = null
+        expiresAtElapsedMs = 0L
+        val cm = appContext.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return
+        val currentText = runCatching {
+            cm.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(appContext)?.toString()
+        }.getOrNull()
+        // Clear only if clipboard still holds our copied vault value (or if Android restricts background read)
+        if (currentText == null || currentText == expected) {
+            runCatching {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    cm.clearPrimaryClip()
+                } else {
+                    cm.setPrimaryClip(ClipData.newPlainText("", ""))
+                }
+            }
         }
     }
-    cm.setPrimaryClip(clip)
 }
 
 @Composable
@@ -137,6 +189,25 @@ fun CardVaultScreen(
     var editingCard by remember { mutableStateOf<VaultCard?>(null) }
     var deletingCard by remember { mutableStateOf<VaultCard?>(null) }
     val revealedMap = remember { mutableStateMapOf<String, Boolean>() }
+    var clipExpiryMs by remember { mutableStateOf(VaultClipboardGuard.expiresAtElapsedMs) }
+    var clipSecondsLeft by remember { mutableStateOf(0) }
+
+    LaunchedEffect(clipExpiryMs) {
+        if (clipExpiryMs <= 0L) {
+            clipSecondsLeft = 0
+            return@LaunchedEffect
+        }
+        while (true) {
+            val remMs = clipExpiryMs - SystemClock.elapsedRealtime()
+            if (remMs <= 0L) {
+                clipSecondsLeft = 0
+                clipExpiryMs = 0L
+                break
+            }
+            clipSecondsLeft = ((remMs + 999L) / 1000L).toInt()
+            delay(500L)
+        }
+    }
 
     LaunchedEffect(vaultState.isUnlocked) {
         if (!vaultState.isUnlocked) {
@@ -368,11 +439,48 @@ fun CardVaultScreen(
                                     modifier = Modifier.size(18.dp),
                                 )
                                 Text(
-                                    text = "Encrypted with Android Keystore · Screenshots blocked · Auto-locks when you leave",
+                                    text = "Encrypted with Android Keystore · Screenshots blocked · Clipboard auto-clears in 30s",
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Medium,
                                     color = extras.onSuccessContainer,
                                 )
+                            }
+                        }
+                    }
+
+                    if (clipSecondsLeft > 0) {
+                        item(key = "vault-clip-countdown") {
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = cs.tertiaryContainer.copy(alpha = 0.7f),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        text = "Clipboard clears automatically in ${clipSecondsLeft}s",
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = cs.onTertiaryContainer,
+                                    )
+                                    TextButton(
+                                        onClick = {
+                                            VaultClipboardGuard.clearNow(context)
+                                            clipExpiryMs = 0L
+                                            clipSecondsLeft = 0
+                                            showVaultToast("Clipboard cleared.")
+                                        },
+                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                                        modifier = Modifier.height(28.dp),
+                                    ) {
+                                        Text("Clear now", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                    }
+                                }
                             }
                         }
                     }
@@ -442,13 +550,21 @@ fun CardVaultScreen(
                                 },
                                 onCopyNumber = {
                                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    copySensitiveToClipboard(context, "${card.nickname} Card Number", card.cardNumber)
-                                    showVaultToast("Card number copied.")
+                                    clipExpiryMs = VaultClipboardGuard.copyWithAutoClear(
+                                        context,
+                                        "${card.nickname} Card Number",
+                                        card.cardNumber,
+                                    )
+                                    showVaultToast("Card number copied · auto-clears in 30s.")
                                 },
                                 onCopyCvv = {
                                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    copySensitiveToClipboard(context, "${card.nickname} CVV", card.cvv)
-                                    showVaultToast("CVV copied.")
+                                    clipExpiryMs = VaultClipboardGuard.copyWithAutoClear(
+                                        context,
+                                        "${card.nickname} CVV",
+                                        card.cvv,
+                                    )
+                                    showVaultToast("CVV copied · auto-clears in 30s.")
                                 },
                                 onEdit = {
                                     editingCard = card

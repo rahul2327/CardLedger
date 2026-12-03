@@ -21,6 +21,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowDropDown
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SwapVert
 import androidx.compose.material3.DropdownMenu
@@ -82,6 +83,8 @@ fun HistoryScreen(
     todayDate: String,
     onEditTransaction: (Transaction) -> Unit,
     onDeleteTransaction: (Transaction) -> Unit,
+    onSettleOtherSpend: (Transaction) -> Unit,
+    onExportFilteredCsv: (List<Transaction>) -> Unit,
 ) {
     val extras = LocalCardLedgerColors.current
     val cs = MaterialTheme.colorScheme
@@ -392,12 +395,43 @@ fun HistoryScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
-                    text = "${filtered.size} ${if (filtered.size == 1) "entry" else "entries"}",
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = cs.onSurfaceVariant,
-                )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "${filtered.size} ${if (filtered.size == 1) "entry" else "entries"}",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = cs.onSurfaceVariant,
+                    )
+                    if (filtered.isNotEmpty()) {
+                        Surface(
+                            modifier = Modifier.clickable { onExportFilteredCsv(filtered) },
+                            shape = RoundedCornerShape(50),
+                            color = cs.primaryContainer,
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Download,
+                                    contentDescription = "Export filtered CSV",
+                                    tint = cs.onPrimaryContainer,
+                                    modifier = Modifier.size(13.dp),
+                                )
+                                Text(
+                                    text = "CSV",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = cs.onPrimaryContainer,
+                                )
+                            }
+                        }
+                    }
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(
                         text = "Spent ${moneyText(filteredSpent, currency, compact = true)}",
@@ -516,6 +550,7 @@ fun HistoryScreen(
                             showCycleLabel = true,
                             onEdit = onEditTransaction,
                             onDelete = onDeleteTransaction,
+                            onSettleOtherSpend = onSettleOtherSpend,
                         )
                     }
                 }

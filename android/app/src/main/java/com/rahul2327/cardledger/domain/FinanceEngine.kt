@@ -7,11 +7,14 @@ import com.rahul2327.cardledger.model.BillingStatement
 import com.rahul2327.cardledger.model.CardColorToken
 import com.rahul2327.cardledger.model.CardSummary
 import com.rahul2327.cardledger.model.CashbackDestination
+import com.rahul2327.cardledger.model.CategoryBudgetProgress
 import com.rahul2327.cardledger.model.CreditCard
 import com.rahul2327.cardledger.model.CurrencyCode
 import com.rahul2327.cardledger.model.CycleWindow
 import com.rahul2327.cardledger.model.DashboardSummary
 import com.rahul2327.cardledger.model.PaymentStatus
+import com.rahul2327.cardledger.model.RecurringItem
+import com.rahul2327.cardledger.model.RecurringKind
 import com.rahul2327.cardledger.model.SpendingCategory
 import com.rahul2327.cardledger.model.ThemeMode
 import com.rahul2327.cardledger.model.Transaction
@@ -280,10 +283,26 @@ object FinanceEngine {
         var otherShareAmount: Double = 0.0,
     )
 
+    fun computeRemainingEmiCommitment(item: RecurringItem): Double {
+        if (!item.active || item.kind != RecurringKind.EMI) return 0.0
+        val total = item.totalInstallments ?: return 0.0
+        val remaining = (total - item.completedInstallments).coerceAtLeast(0)
+        return roundMoney(remaining * item.amount)
+    }
+
+    fun isRecurringPendingForMonth(item: RecurringItem, monthKey: String): Boolean {
+        if (!item.active) return false
+        if (item.kind == RecurringKind.EMI && item.totalInstallments != null && item.completedInstallments >= item.totalInstallments) {
+            return false
+        }
+        return item.lastPostedMonth != monthKey
+    }
+
     fun computeCardSummary(
         card: CreditCard,
         allTransactions: List<Transaction>,
         today: String = getTodayDateString(),
+        recurringItems: List<RecurringItem> = emptyList(),
     ): CardSummary {
         val cardTxs = allTransactions.filter { it.cardId == card.id }
         val spendTxs = cardTxs.filter { it.type == TransactionType.SPEND }
@@ -470,9 +489,25 @@ object FinanceEngine {
             .sortedBy { it.dueDate }
         val nextDueDate = unpaidSortedByDue.firstOrNull()?.dueDate ?: currentCycle.dueDate
 
-        val remainingLimit = card.limit?.let { roundMoney(it - currentOutstanding) }
+        val cardRecurring = recurringItems.filter { it.active && it.cardId == card.id }
+        val activeEmiMonthly = roundMoney(cardRecurring.sumOf { it.amount })
+        val remainingEmiCommitment = roundMoney(cardRecurring.sumOf { computeRemainingEmiCommitment(it) })
+
+        val effectiveBlocked = roundMoney(currentOutstanding + remainingEmiCommitment)
+        val remainingLimit = card.limit?.let { roundMoney(it - effectiveBlocked) }
         val utilizationPercent = if (card.limit != null && card.limit > 0.0) {
-            min(999.0, round((currentOutstanding / card.limit) * 1000.0) / 10.0)
+            min(999.0, round((effectiveBlocked / card.limit) * 1000.0) / 10.0)
+        } else {
+            null
+        }
+
+        val currentMonthKey = today.take(7)
+        val currentMonthSpend = roundMoney(
+            spendTxs.filter { it.date.take(7) == currentMonthKey && !it.paidByOther }.sumOf { it.amount },
+        )
+        val cardBudget = card.monthlyBudget?.takeIf { it.isFinite() && it > 0.0 }
+        val cardBudgetPct = if (cardBudget != null) {
+            min(999.0, round((currentMonthSpend / cardBudget) * 1000.0) / 10.0)
         } else {
             null
         }
@@ -488,6 +523,10 @@ object FinanceEngine {
             creditSurplus = creditSurplus,
             remainingLimit = remainingLimit,
             utilizationPercent = utilizationPercent,
+            currentMonthSpend = currentMonthSpend,
+            monthlyBudgetPercent = cardBudgetPct,
+            activeEmiMonthly = activeEmiMonthly,
+            remainingEmiCommitment = remainingEmiCommitment,
             currentCycle = currentCycle,
             latestStatement = latestStatement,
             previousStatement = previousStatement,
@@ -508,8 +547,9 @@ object FinanceEngine {
         cards: List<CreditCard>,
         transactions: List<Transaction>,
         today: String = getTodayDateString(),
+        recurringItems: List<RecurringItem> = emptyList(),
     ): DashboardSummary {
-        val cardSummaries = cards.map { computeCardSummary(it, transactions, today) }
+        val cardSummaries = cards.map { computeCardSummary(it, transactions, today, recurringItems) }
         val totalCCOutstanding = roundMoney(cardSummaries.sumOf { it.currentOutstanding })
         val totalOtherShareOutstanding = roundMoney(cardSummaries.sumOf { it.otherShareOutstanding })
         val personalCCOutstanding = max(0.0, roundMoney(totalCCOutstanding - totalOtherShareOutstanding))
@@ -538,6 +578,37 @@ object FinanceEngine {
             min(999.0, round((currentMonthCardSpend / budgetLimit) * 1000.0) / 10.0)
         } else {
             null
+        }
+
+        // Category budget progress (personal card + bank spends in current month)
+        val thisMonthPersonalSpends = transactions.filter {
+            it.date.take(7) == currentMonthKey &&
+                ((it.type == TransactionType.SPEND && !it.paidByOther) || it.type == TransactionType.BANK_SPEND)
+        }
+        val categoryBudgetProgress = settings.categoryBudgets.entries
+            .filter { it.value.isFinite() && it.value > 0.0 }
+            .map { (cat, cap) ->
+                val spent = roundMoney(
+                    thisMonthPersonalSpends.filter { resolveTransactionCategory(it) == cat }.sumOf { it.amount },
+                )
+                val pct = min(999.0, round((spent / cap) * 1000.0) / 10.0)
+                CategoryBudgetProgress(
+                    category = cat,
+                    spent = spent,
+                    limit = roundMoney(cap),
+                    percent = pct,
+                )
+            }
+            .sortedByDescending { it.percent }
+
+        val activeRecurring = recurringItems.filter {
+            it.active && !(it.kind == RecurringKind.EMI && it.totalInstallments != null && it.completedInstallments >= it.totalInstallments)
+        }
+        val monthlyRecurringTotal = roundMoney(activeRecurring.sumOf { it.amount })
+        val pendingRecurringCount = activeRecurring.count { isRecurringPendingForMonth(it, currentMonthKey) }
+
+        val unsettledOtherSpends = transactions.filter {
+            it.type == TransactionType.SPEND && it.paidByOther && !it.reimbursed
         }
 
         val upcomingDueBills = mutableListOf<UpcomingBillItem>()
@@ -570,6 +641,11 @@ object FinanceEngine {
             currentMonthOtherSpend = currentMonthOtherSpend,
             monthlyBudgetLimit = budgetLimit,
             monthlyBudgetPercent = budgetPercent,
+            categoryBudgetProgress = categoryBudgetProgress,
+            monthlyRecurringTotal = monthlyRecurringTotal,
+            activeRecurringCount = activeRecurring.size,
+            pendingRecurringCount = pendingRecurringCount,
+            unsettledOtherSpends = unsettledOtherSpends,
             cardSummaries = cardSummaries,
             upcomingDueBills = upcomingDueBills,
         )

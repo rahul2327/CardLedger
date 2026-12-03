@@ -84,6 +84,7 @@ fun CardsScreen(
     onOpenTransactionModal: (TransactionModalPreset) -> Unit,
     onEditTransaction: (Transaction) -> Unit,
     onDeleteTransaction: (Transaction) -> Unit,
+    onSettleOtherSpend: (Transaction) -> Unit,
 ) {
     val extras = LocalCardLedgerColors.current
     val cs = MaterialTheme.colorScheme
@@ -476,6 +477,23 @@ fun CardsScreen(
                     }
                 }
 
+                if (activeSummary.activeEmiMonthly > 0.0 || activeSummary.remainingEmiCommitment > 0.0) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = cs.secondaryContainer.copy(alpha = 0.55f),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            text = "Active EMIs: ${moneyText(activeSummary.activeEmiMonthly, currency)}/mo · ${moneyText(activeSummary.remainingEmiCommitment, currency)} remaining blocked on limit",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = cs.onSecondaryContainer,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        )
+                    }
+                }
+
                 if (card.limit != null && card.limit > 0.0 && utilPct != null) {
                     Spacer(modifier = Modifier.height(14.dp))
                     Row(
@@ -511,7 +529,7 @@ fun CardsScreen(
                             utilPct >= 50.0 -> cs.tertiary
                             else -> card.colorToken.swatchColor(extras.isDark)
                         }
-                        val fraction = if (activeSummary.currentOutstanding > 0.0) {
+                        val fraction = if (activeSummary.currentOutstanding > 0.0 || activeSummary.remainingEmiCommitment > 0.0) {
                             (utilPct / 100.0).toFloat().coerceIn(0.02f, 1f)
                         } else {
                             0f
@@ -523,6 +541,59 @@ fun CardsScreen(
                                     .fillMaxHeight()
                                     .clip(RoundedCornerShape(50))
                                     .background(barColor),
+                            )
+                        }
+                    }
+                }
+
+                val cardBudget = card.monthlyBudget
+                val cardBudgetPct = activeSummary.monthlyBudgetPercent
+                if (cardBudget != null && cardBudget > 0.0 && cardBudgetPct != null) {
+                    val overCap = cardBudgetPct >= 100.0
+                    val warnCap = cardBudgetPct >= 80.0 && !overCap
+                    val capBarColor = when {
+                        overCap -> cs.error
+                        warnCap -> cs.tertiary
+                        else -> cs.primary
+                    }
+                    Spacer(modifier = Modifier.height(14.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            text = "Monthly Cap ${moneyText(cardBudget, currency)}",
+                            fontSize = 12.sp,
+                            color = cs.onSurfaceVariant,
+                        )
+                        Text(
+                            text = "${moneyText(activeSummary.currentMonthSpend, currency)} (${cardBudgetPct.toInt()}%)",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            fontFamily = MonoFontFamily,
+                            color = if (overCap) cs.error else if (warnCap) cs.tertiary else cs.onSurface,
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(7.dp)
+                            .clip(RoundedCornerShape(50))
+                            .background(extras.surfaceHigh),
+                    ) {
+                        val capFraction = if (activeSummary.currentMonthSpend > 0.0) {
+                            (cardBudgetPct / 100.0).toFloat().coerceIn(0.02f, 1f)
+                        } else {
+                            0f
+                        }
+                        if (capFraction > 0f) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth(capFraction)
+                                    .fillMaxHeight()
+                                    .clip(RoundedCornerShape(50))
+                                    .background(capBarColor),
                             )
                         }
                     }
@@ -681,6 +752,7 @@ fun CardsScreen(
                             showCycleLabel = true,
                             onEdit = onEditTransaction,
                             onDelete = onDeleteTransaction,
+                            onSettleOtherSpend = onSettleOtherSpend,
                         )
                         if (idx < activeCardTransactions.lastIndex) {
                             HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.4f))

@@ -33,7 +33,9 @@ import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Event
 import androidx.compose.material.icons.rounded.Payments
+import androidx.compose.material.icons.rounded.People
 import androidx.compose.material.icons.rounded.ReceiptLong
+import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.TrackChanges
 import androidx.compose.material.icons.rounded.WarningAmber
@@ -92,6 +94,8 @@ fun DashboardScreen(
     onOpenTransactionModal: (TransactionModalPreset) -> Unit,
     onEditTransaction: (Transaction) -> Unit,
     onDeleteTransaction: (Transaction) -> Unit,
+    onSettleOtherSpend: (Transaction) -> Unit,
+    onOpenRecurring: () -> Unit,
     onLoadSampleData: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -461,7 +465,7 @@ fun DashboardScreen(
                         modifier = Modifier.height(32.dp),
                     ) {
                         Text(
-                            text = if (budgetLimit != null) "Edit" else "Set Limit",
+                            text = if (budgetLimit != null || summary.categoryBudgetProgress.isNotEmpty()) "Edit" else "Set Limit",
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Medium,
                         )
@@ -622,6 +626,270 @@ fun DashboardScreen(
                             text = "Excludes ${moneyText(summary.currentMonthOtherSpend, currency)} paid by others",
                             fontSize = 11.sp,
                             color = cs.tertiary,
+                        )
+                    }
+                }
+
+                if (summary.categoryBudgetProgress.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(12.dp))
+                    HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.45f))
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Text(
+                        text = "Category Caps",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = cs.onSurfaceVariant,
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        summary.categoryBudgetProgress.forEach { progress ->
+                            val isCatOver = progress.percent >= 100.0
+                            val isCatWarn = progress.percent >= 80.0 && !isCatOver
+                            val catBarColor = when {
+                                isCatOver -> cs.error
+                                isCatWarn -> cs.tertiary
+                                else -> cs.primary
+                            }
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        text = progress.category.label,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = cs.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    Text(
+                                        text = "${moneyText(progress.spent, currency, compact = true)} / ${moneyText(progress.limit, currency, compact = true)} (${progress.percent.toInt()}%)",
+                                        fontSize = 11.sp,
+                                        fontFamily = MonoFontFamily,
+                                        fontWeight = FontWeight.Medium,
+                                        color = if (isCatOver) cs.error else if (isCatWarn) cs.tertiary else cs.onSurfaceVariant,
+                                    )
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(5.dp)
+                                        .clip(RoundedCornerShape(50))
+                                        .background(extras.surfaceHigh),
+                                ) {
+                                    val frac = if (progress.spent > 0.0) {
+                                        (progress.percent / 100.0).toFloat().coerceIn(0.03f, 1f)
+                                    } else {
+                                        0f
+                                    }
+                                    if (frac > 0f) {
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth(frac)
+                                                .fillMaxHeight()
+                                                .clip(RoundedCornerShape(50))
+                                                .background(catBarColor),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 4c. Pending Reimbursements Card (1-Tap Settle Friend's Spend)
+        if (summary.unsettledOtherSpends.isNotEmpty()) {
+            item {
+                val totalOwed = remember(summary.unsettledOtherSpends) {
+                    FinanceEngine.roundMoney(summary.unsettledOtherSpends.sumOf { it.amount })
+                }
+                LedgerCard(
+                    contentPadding = PaddingValues(0.dp),
+                    borderColor = cs.tertiary.copy(alpha = 0.4f),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 18.dp, vertical = 14.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.People,
+                                contentDescription = null,
+                                tint = cs.tertiary,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Column {
+                                Text(
+                                    text = "Pending Reimbursements",
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = cs.onSurface,
+                                )
+                                Text(
+                                    text = "${summary.unsettledOtherSpends.size} ${if (summary.unsettledOtherSpends.size == 1) "item" else "items"} owed by others",
+                                    fontSize = 11.sp,
+                                    color = cs.onSurfaceVariant,
+                                )
+                            }
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = cs.tertiaryContainer,
+                        ) {
+                            Text(
+                                text = moneyText(totalOwed, currency),
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                fontFamily = MonoFontFamily,
+                                color = cs.onTertiaryContainer,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                            )
+                        }
+                    }
+                    HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.45f))
+
+                    val visibleUnsettled = summary.unsettledOtherSpends.take(4)
+                    visibleUnsettled.forEachIndexed { idx, tx ->
+                        val cardName = cardById[tx.cardId]?.name
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 18.dp, vertical = 11.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = tx.otherPersonName?.takeIf { it.isNotBlank() } ?: "Someone else",
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = cs.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = buildString {
+                                        append(tx.description)
+                                        if (!cardName.isNullOrBlank()) append(" · $cardName")
+                                        append(" · ${FinanceEngine.formatDayMonth(tx.date)}")
+                                    },
+                                    fontSize = 11.sp,
+                                    color = cs.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            Column(horizontalAlignment = Alignment.End) {
+                                Text(
+                                    text = moneyText(tx.amount, currency),
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontFamily = MonoFontFamily,
+                                    color = cs.onSurface,
+                                )
+                                Spacer(modifier = Modifier.height(3.dp))
+                                Surface(
+                                    modifier = Modifier.clickable { onSettleOtherSpend(tx) },
+                                    shape = RoundedCornerShape(50),
+                                    color = extras.successContainer,
+                                ) {
+                                    Text(
+                                        text = "Mark Paid",
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = extras.onSuccessContainer,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
+                                    )
+                                }
+                            }
+                        }
+                        if (idx < visibleUnsettled.lastIndex) {
+                            HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.4f))
+                        }
+                    }
+
+                    if (summary.unsettledOtherSpends.size > 4) {
+                        HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.4f))
+                        Text(
+                            text = "View all ${summary.unsettledOtherSpends.size} in History",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = cs.primary,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { onNavigate(NavTab.HISTORY) }
+                                .padding(horizontal = 18.dp, vertical = 10.dp),
+                        )
+                    }
+                }
+            }
+        }
+
+        // 4d. Recurring Spends & EMIs Quick Banner
+        if (summary.activeRecurringCount > 0) {
+            item {
+                LedgerCard(contentPadding = PaddingValues(14.dp)) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onOpenRecurring() },
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(cs.secondaryContainer),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Repeat,
+                                    contentDescription = null,
+                                    tint = cs.onSecondaryContainer,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                            Column {
+                                Text(
+                                    text = "Recurring & EMIs · ${moneyText(summary.monthlyRecurringTotal, currency)}/mo",
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = cs.onSurface,
+                                )
+                                Text(
+                                    text = if (summary.pendingRecurringCount > 0) {
+                                        "${summary.pendingRecurringCount} ${if (summary.pendingRecurringCount == 1) "item" else "items"} ready to log this month"
+                                    } else {
+                                        "${summary.activeRecurringCount} active · All logged for this month"
+                                    },
+                                    fontSize = 11.sp,
+                                    color = if (summary.pendingRecurringCount > 0) cs.tertiary else cs.onSurfaceVariant,
+                                )
+                            }
+                        }
+                        Icon(
+                            imageVector = Icons.Rounded.ChevronRight,
+                            contentDescription = null,
+                            tint = cs.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp),
                         )
                     }
                 }
@@ -939,7 +1207,7 @@ fun DashboardScreen(
                                         utilPct >= 50.0 -> cs.tertiary
                                         else -> cardSummary.card.colorToken.swatchColor(extras.isDark)
                                     }
-                                    val barFraction = if (cardSummary.currentOutstanding > 0.0) {
+                                    val barFraction = if (cardSummary.currentOutstanding > 0.0 || cardSummary.remainingEmiCommitment > 0.0) {
                                         (utilPct / 100.0).toFloat().coerceIn(0.02f, 1f)
                                     } else {
                                         0f
@@ -951,6 +1219,34 @@ fun DashboardScreen(
                                                 .fillMaxHeight()
                                                 .clip(RoundedCornerShape(50))
                                                 .background(barColor),
+                                        )
+                                    }
+                                }
+                            }
+                            val cardBudgetPct = cardSummary.monthlyBudgetPercent
+                            val hasBudgetAlert = cardBudgetPct != null && cardBudgetPct >= 80.0
+                            val hasEmiBlock = cardSummary.remainingEmiCommitment > 0.0
+                            if (hasBudgetAlert || hasEmiBlock) {
+                                Spacer(modifier = Modifier.height(6.dp))
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    if (hasBudgetAlert && cardBudgetPct != null) {
+                                        val over = cardBudgetPct >= 100.0
+                                        Text(
+                                            text = "Card cap ${cardBudgetPct.toInt()}% (${moneyText(cardSummary.currentMonthSpend, currency, compact = true)})",
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            color = if (over) cs.error else cs.tertiary,
+                                        )
+                                    }
+                                    if (hasEmiBlock) {
+                                        Text(
+                                            text = "EMI block ${moneyText(cardSummary.remainingEmiCommitment, currency, compact = true)}",
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            color = cs.onSurfaceVariant,
                                         )
                                     }
                                 }
@@ -1242,6 +1538,7 @@ fun DashboardScreen(
                                 todayDate = todayDate,
                                 onEdit = onEditTransaction,
                                 onDelete = onDeleteTransaction,
+                                onSettleOtherSpend = onSettleOtherSpend,
                             )
                             if (idx < recentTxs.lastIndex) {
                                 HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.45f))

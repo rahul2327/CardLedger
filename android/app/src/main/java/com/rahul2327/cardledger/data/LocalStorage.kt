@@ -10,6 +10,8 @@ import com.rahul2327.cardledger.model.CardColorToken
 import com.rahul2327.cardledger.model.CashbackDestination
 import com.rahul2327.cardledger.model.CreditCard
 import com.rahul2327.cardledger.model.CurrencyCode
+import com.rahul2327.cardledger.model.RecurringItem
+import com.rahul2327.cardledger.model.RecurringKind
 import com.rahul2327.cardledger.model.SpendingCategory
 import com.rahul2327.cardledger.model.ThemeMode
 import com.rahul2327.cardledger.model.Transaction
@@ -23,6 +25,7 @@ data class StoredData(
     val settings: AppSettings,
     val cards: List<CreditCard>,
     val transactions: List<Transaction>,
+    val recurringItems: List<RecurringItem> = emptyList(),
 )
 
 sealed class BackupValidationResult {
@@ -42,38 +45,59 @@ class LocalStorage(context: Context) {
         prefs.edit().putBoolean("biometric_lock_enabled", enabled).apply()
     }
 
+    fun isBillNotificationsCached(): Boolean = prefs.getBoolean("bill_notifications_enabled", false)
+
+    fun setBillNotificationsCache(enabled: Boolean) {
+        prefs.edit().putBoolean("bill_notifications_enabled", enabled).apply()
+    }
+
+    fun isHideBalancesCached(): Boolean = prefs.getBoolean("hide_balances_enabled", false)
+
+    fun setHideBalancesCache(hidden: Boolean) {
+        prefs.edit().putBoolean("hide_balances_enabled", hidden).apply()
+    }
+
     @Synchronized
     fun loadAll(): StoredData {
         if (!dataFile.exists()) {
             val defaults = FinanceEngine.createDefaultSettings()
             setBiometricLockCache(false)
-            return StoredData(defaults, emptyList(), emptyList())
+            setBillNotificationsCache(false)
+            return StoredData(defaults, emptyList(), emptyList(), emptyList())
         }
         val raw = runCatching { dataFile.readText(Charsets.UTF_8) }.getOrNull()
         if (raw.isNullOrBlank()) {
             val defaults = FinanceEngine.createDefaultSettings()
-            return StoredData(defaults, emptyList(), emptyList())
+            return StoredData(defaults, emptyList(), emptyList(), emptyList())
         }
         return when (val parsed = parseAndValidateBackupJson(raw)) {
             is BackupValidationResult.Valid -> {
                 setBiometricLockCache(parsed.payload.settings.biometricLockEnabled)
+                setBillNotificationsCache(parsed.payload.settings.billNotificationsEnabled)
                 StoredData(
                     settings = parsed.payload.settings,
                     cards = parsed.payload.cards.sortedBy { it.createdAt },
                     transactions = sortTransactions(parsed.payload.transactions),
+                    recurringItems = parsed.payload.recurringItems.sortedBy { it.dayOfMonth },
                 )
             }
             is BackupValidationResult.Invalid -> {
                 val defaults = FinanceEngine.createDefaultSettings()
-                StoredData(defaults, emptyList(), emptyList())
+                StoredData(defaults, emptyList(), emptyList(), emptyList())
             }
         }
     }
 
     @Synchronized
-    fun saveAll(settings: AppSettings, cards: List<CreditCard>, transactions: List<Transaction>) {
+    fun saveAll(
+        settings: AppSettings,
+        cards: List<CreditCard>,
+        transactions: List<Transaction>,
+        recurringItems: List<RecurringItem> = emptyList(),
+    ) {
         setBiometricLockCache(settings.biometricLockEnabled)
-        val json = buildBackupJson(settings, cards, transactions)
+        setBillNotificationsCache(settings.billNotificationsEnabled)
+        val json = buildBackupJson(settings, cards, transactions, recurringItems)
         tempFile.writeText(json, Charsets.UTF_8)
         if (!tempFile.renameTo(dataFile)) {
             dataFile.writeText(json, Charsets.UTF_8)
@@ -92,6 +116,7 @@ class LocalStorage(context: Context) {
             settings: AppSettings,
             cards: List<CreditCard>,
             transactions: List<Transaction>,
+            recurringItems: List<RecurringItem> = emptyList(),
         ): String {
             val (total, bankName, normalizedAccounts) = FinanceEngine.buildBankSummaryFields(
                 settings.bankAccounts,
@@ -110,6 +135,13 @@ class LocalStorage(context: Context) {
                 )
             }
 
+            val catBudgetsJson = JSONObject()
+            for ((cat, cap) in settings.categoryBudgets) {
+                if (cap.isFinite() && cap > 0.0) {
+                    catBudgetsJson.put(cat.wireValue, FinanceEngine.roundMoney(cap))
+                }
+            }
+
             val settingsJson = JSONObject().apply {
                 put("id", "app-settings")
                 put("bankBalance", total)
@@ -120,8 +152,12 @@ class LocalStorage(context: Context) {
                 put("theme", settings.theme.wireValue)
                 put("themePalette", settings.themePalette.wireValue)
                 put("biometricLockEnabled", settings.biometricLockEnabled)
+                put("billNotificationsEnabled", settings.billNotificationsEnabled)
                 if (settings.monthlyCardBudget != null && settings.monthlyCardBudget > 0.0) {
                     put("monthlyCardBudget", FinanceEngine.roundMoney(settings.monthlyCardBudget))
+                }
+                if (catBudgetsJson.length() > 0) {
+                    put("categoryBudgets", catBudgetsJson)
                 }
             }
 
@@ -137,6 +173,9 @@ class LocalStorage(context: Context) {
                         put("billingDay", card.billingDay)
                         put("dueDay", card.dueDay)
                         card.dueDateOverride?.let { put("dueDateOverride", it) }
+                        if (card.monthlyBudget != null && card.monthlyBudget > 0.0) {
+                            put("monthlyBudget", FinanceEngine.roundMoney(card.monthlyBudget))
+                        }
                         put("colorToken", card.colorToken.wireValue)
                         put("createdAt", card.createdAt)
                     },
@@ -167,6 +206,30 @@ class LocalStorage(context: Context) {
                 )
             }
 
+            val recurringJson = JSONArray()
+            for (item in recurringItems) {
+                recurringJson.put(
+                    JSONObject().apply {
+                        put("id", item.id)
+                        put("name", item.name)
+                        put("kind", item.kind.wireValue)
+                        put("amount", FinanceEngine.roundMoney(item.amount))
+                        item.cardId?.takeIf { it.isNotBlank() }?.let { put("cardId", it) }
+                        item.bankAccountId?.takeIf { it.isNotBlank() }?.let { put("bankAccountId", it) }
+                        put("category", item.category.wireValue)
+                        put("dayOfMonth", item.dayOfMonth)
+                        put("startMonth", item.startMonth)
+                        if (item.totalInstallments != null && item.totalInstallments > 0) {
+                            put("totalInstallments", item.totalInstallments)
+                        }
+                        put("completedInstallments", item.completedInstallments)
+                        item.lastPostedMonth?.takeIf { it.isNotBlank() }?.let { put("lastPostedMonth", it) }
+                        put("active", item.active)
+                        put("createdAt", item.createdAt)
+                    },
+                )
+            }
+
             return JSONObject().apply {
                 put("schemaVersion", 2)
                 put("exportedAt", FinanceEngine.nowIsoString())
@@ -174,6 +237,7 @@ class LocalStorage(context: Context) {
                 put("settings", settingsJson)
                 put("cards", cardsJson)
                 put("transactions", txsJson)
+                put("recurringItems", recurringJson)
             }.toString(2)
         }
 
@@ -251,6 +315,20 @@ class LocalStorage(context: Context) {
                 null
             }
 
+            val billNotifications = sObj.optBoolean("billNotificationsEnabled", false)
+            val parsedCategoryBudgets = LinkedHashMap<SpendingCategory, Double>()
+            val catBudgetsObj = sObj.optJSONObject("categoryBudgets")
+            if (catBudgetsObj != null) {
+                for (cat in SpendingCategory.entries) {
+                    if (catBudgetsObj.has(cat.wireValue) && !catBudgetsObj.isNull(cat.wireValue)) {
+                        val v = catBudgetsObj.optDouble(cat.wireValue, Double.NaN)
+                        if (v.isFinite() && v > 0.0 && v <= FinanceEngine.MAX_AMOUNT) {
+                            parsedCategoryBudgets[cat] = FinanceEngine.roundMoney(v)
+                        }
+                    }
+                }
+            }
+
             val (totalBalance, summaryBankName, finalAccounts) =
                 FinanceEngine.buildBankSummaryFields(sanitizedAccounts, bankUpdatedAt)
             val sanitizedSettings = AppSettings(
@@ -262,7 +340,9 @@ class LocalStorage(context: Context) {
                 theme = theme,
                 themePalette = themePalette,
                 biometricLockEnabled = biometricLock,
+                billNotificationsEnabled = billNotifications,
                 monthlyCardBudget = rawBudget,
+                categoryBudgets = parsedCategoryBudgets,
             )
 
             val cardIds = HashSet<String>()
@@ -301,6 +381,13 @@ class LocalStorage(context: Context) {
                 val rawDueOverride = cObj.optString("dueDateOverride", "").trim()
                 val dueDateOverride = rawDueOverride.takeIf { FinanceEngine.isValidCalendarDate(it) }
 
+                val cardBudget: Double? = if (cObj.has("monthlyBudget") && !cObj.isNull("monthlyBudget")) {
+                    val v = cObj.optDouble("monthlyBudget", Double.NaN)
+                    if (v.isFinite() && v > 0.0 && v <= FinanceEngine.MAX_AMOUNT) FinanceEngine.roundMoney(v) else null
+                } else {
+                    null
+                }
+
                 sanitizedCards.add(
                     CreditCard(
                         id = id,
@@ -310,6 +397,7 @@ class LocalStorage(context: Context) {
                         billingDay = billingDay,
                         dueDay = dueDay,
                         dueDateOverride = dueDateOverride,
+                        monthlyBudget = cardBudget,
                         colorToken = CardColorToken.fromWire(cObj.optString("colorToken", "teal")),
                         createdAt = cObj.optString("createdAt", "").ifBlank { nowIso },
                     ),
@@ -423,6 +511,53 @@ class LocalStorage(context: Context) {
                 )
             }
 
+            val sanitizedRecurring = mutableListOf<RecurringItem>()
+            val recurringArr = root.optJSONArray("recurringItems")
+            if (recurringArr != null) {
+                val seenRecIds = HashSet<String>()
+                val defaultMonth = FinanceEngine.getTodayDateString().take(7)
+                for (i in 0 until recurringArr.length()) {
+                    val rObj = recurringArr.optJSONObject(i) ?: continue
+                    val rId = rObj.optString("id", "").trim()
+                    val rName = rObj.optString("name", "").trim()
+                    val rAmount = rObj.optDouble("amount", Double.NaN)
+                    if (rId.isEmpty() || rName.isEmpty() || !seenRecIds.add(rId)) continue
+                    if (!rAmount.isFinite() || rAmount <= 0.0 || rAmount > FinanceEngine.MAX_AMOUNT) continue
+                    val kind = RecurringKind.fromWire(rObj.optString("kind", "subscription"))
+                    val rawCardId = rObj.optString("cardId", "").trim().takeIf { it.isNotEmpty() && cardIds.contains(it) }
+                    val rawBankId = rObj.optString("bankAccountId", "").trim().takeIf { it.isNotEmpty() }
+                    val cat = SpendingCategory.fromWire(rObj.optString("category", "bills")) ?: SpendingCategory.BILLS
+                    val dayOfMonth = rObj.optInt("dayOfMonth", 1).coerceIn(1, 31)
+                    val startMonth = rObj.optString("startMonth", "").trim().takeIf { it.length == 7 } ?: defaultMonth
+                    val totalInst = if (rObj.has("totalInstallments") && !rObj.isNull("totalInstallments")) {
+                        rObj.optInt("totalInstallments", 0).takeIf { it in 1..120 }
+                    } else {
+                        null
+                    }
+                    val completedInst = rObj.optInt("completedInstallments", 0).coerceAtLeast(0)
+                    val lastPosted = rObj.optString("lastPostedMonth", "").trim().takeIf { it.length == 7 }
+                    val active = rObj.optBoolean("active", true)
+                    sanitizedRecurring.add(
+                        RecurringItem(
+                            id = rId,
+                            name = rName.take(60),
+                            kind = kind,
+                            amount = FinanceEngine.roundMoney(rAmount),
+                            cardId = rawCardId,
+                            bankAccountId = if (rawCardId == null) rawBankId else null,
+                            category = cat,
+                            dayOfMonth = dayOfMonth,
+                            startMonth = startMonth,
+                            totalInstallments = if (kind == RecurringKind.EMI) (totalInst ?: 6) else totalInst,
+                            completedInstallments = completedInst,
+                            lastPostedMonth = lastPosted,
+                            active = active,
+                            createdAt = rObj.optString("createdAt", "").ifBlank { nowIso },
+                        ),
+                    )
+                }
+            }
+
             return BackupValidationResult.Valid(
                 BackupPayload(
                     schemaVersion = 2,
@@ -431,6 +566,7 @@ class LocalStorage(context: Context) {
                     settings = sanitizedSettings,
                     cards = sanitizedCards,
                     transactions = sanitizedTransactions,
+                    recurringItems = sanitizedRecurring,
                 ),
             )
         }

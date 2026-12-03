@@ -27,8 +27,10 @@ import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.EnhancedEncryption
 import androidx.compose.material.icons.rounded.Fingerprint
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Security
+import androidx.compose.material.icons.rounded.TableChart
 import androidx.compose.material.icons.rounded.TrackChanges
 import androidx.compose.material.icons.rounded.Upload
 import androidx.compose.material3.Button
@@ -70,12 +72,16 @@ fun SettingsScreen(
     onChangeTheme: (ThemeMode) -> Unit,
     onChangeThemePalette: (AppThemePalette) -> Unit,
     onToggleBiometricLock: (Boolean) -> Unit,
+    onToggleBillNotifications: (Boolean) -> Unit,
+    onTestBillNotifications: () -> Unit,
     onOpenVault: () -> Unit,
     onManageBankAccounts: () -> Unit,
     onEditBudgetLimit: () -> Unit,
     onChangeCurrency: (CurrencyCode) -> Unit,
     onExportBackup: () -> Unit,
     onImportBackup: () -> Unit,
+    onExportTransactionsCsv: () -> Unit,
+    onExportMonthlyCsv: () -> Unit,
     onRequestLoadSample: () -> Unit,
     onRequestResetAll: () -> Unit,
 ) {
@@ -278,6 +284,81 @@ fun SettingsScreen(
             }
         }
 
+        // Offline Bill Due Reminders
+        item {
+            LedgerCard {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Row(
+                        modifier = Modifier.weight(1f),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(40.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(cs.secondaryContainer),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.NotificationsActive,
+                                contentDescription = null,
+                                tint = cs.onSecondaryContainer,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                        Column {
+                            Text(
+                                text = "Bill Due Reminders",
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = cs.onSurface,
+                            )
+                            Text(
+                                text = "Offline daily check · alerts 3 days before, 1 day before & due day",
+                                fontSize = 12.sp,
+                                color = cs.onSurfaceVariant,
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Switch(
+                        checked = settings.billNotificationsEnabled,
+                        onCheckedChange = { onToggleBillNotifications(it) },
+                    )
+                }
+                if (settings.billNotificationsEnabled) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.45f))
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "Runs locally via Android alarms",
+                            fontSize = 11.sp,
+                            color = cs.onSurfaceVariant,
+                            modifier = Modifier.weight(1f),
+                        )
+                        FilledTonalButton(
+                            onClick = onTestBillNotifications,
+                            shape = RoundedCornerShape(50),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                            modifier = Modifier.height(34.dp),
+                        ) {
+                            Text("Check Due Bills Now", fontSize = 12.sp)
+                        }
+                    }
+                }
+            }
+        }
+
         // Encrypted Card Vault
         item {
             LedgerCard {
@@ -359,10 +440,16 @@ fun SettingsScreen(
                                 color = cs.onSurface,
                             )
                             val activeBudget = settings.monthlyCardBudget?.takeIf { it > 0.0 }
-                            val budgetSubtitle = if (activeBudget != null) {
-                                "Limit ${moneyText(activeBudget, currency)} · Alerts at 80%"
-                            } else {
-                                "Not set · Tap to track monthly card spend"
+                            val catCount = settings.categoryBudgets.count { it.value > 0.0 }
+                            val budgetSubtitle = when {
+                                activeBudget != null && catCount > 0 ->
+                                    "Limit ${moneyText(activeBudget, currency)} · $catCount category ${if (catCount == 1) "cap" else "caps"}"
+                                activeBudget != null ->
+                                    "Limit ${moneyText(activeBudget, currency)} · Alerts at 80%"
+                                catCount > 0 ->
+                                    "$catCount category ${if (catCount == 1) "cap" else "caps"} active"
+                                else ->
+                                    "Not set · Tap to track monthly & category caps"
                             }
                             Text(
                                 text = budgetSubtitle,
@@ -378,7 +465,7 @@ fun SettingsScreen(
                         modifier = Modifier.height(36.dp),
                     ) {
                         Text(
-                            text = if (settings.monthlyCardBudget != null) "Edit" else "Set",
+                            text = if (settings.monthlyCardBudget != null || settings.categoryBudgets.isNotEmpty()) "Edit" else "Set",
                             fontSize = 13.sp,
                         )
                     }
@@ -534,6 +621,50 @@ fun SettingsScreen(
             }
         }
 
+        // CSV Statement Export
+        item {
+            LedgerCard {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Icon(Icons.Rounded.TableChart, contentDescription = null, tint = cs.primary, modifier = Modifier.size(20.dp))
+                    Column {
+                        Text("CSV Statement Export", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = cs.onSurface)
+                        Text(
+                            text = "Spreadsheet-ready CSV for Excel or Google Sheets (Vault excluded)",
+                            fontSize = 12.sp,
+                            color = cs.onSurfaceVariant,
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(14.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    FilledTonalButton(
+                        onClick = onExportTransactionsCsv,
+                        shape = RoundedCornerShape(50),
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(15.dp))
+                        Spacer(modifier = Modifier.width(5.dp))
+                        Text("All Entries", fontSize = 12.sp)
+                    }
+                    FilledTonalButton(
+                        onClick = onExportMonthlyCsv,
+                        shape = RoundedCornerShape(50),
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Icon(Icons.Rounded.TableChart, contentDescription = null, modifier = Modifier.size(15.dp))
+                        Spacer(modifier = Modifier.width(5.dp))
+                        Text("Monthly CSV", fontSize = 12.sp)
+                    }
+                }
+            }
+        }
+
         // Sample Data & Reset
         item {
             LedgerCard {
@@ -604,13 +735,13 @@ fun SettingsScreen(
                         }
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = "Built purely in native Kotlin & Jetpack Compose with zero internet permission. Your cards, balances, and transactions never leave this device.",
+                            text = "Built purely in native Kotlin & Jetpack Compose with zero internet permission. Tip: long-press your home screen to add the CardLedger balance & quick-add widget.",
                             fontSize = 12.sp,
                             color = cs.onSurfaceVariant,
                         )
                         Spacer(modifier = Modifier.height(6.dp))
                         Text(
-                            text = "CardLedger v2.4.1 · Native Android",
+                            text = "CardLedger v2.5.0 · Native Android",
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Medium,
                             color = cs.onSurfaceVariant.copy(alpha = 0.8f),

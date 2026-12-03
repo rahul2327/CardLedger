@@ -1,5 +1,8 @@
 package com.rahul2327.cardledger
 
+import android.Manifest
+import android.content.Intent
+import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
 import android.view.WindowManager
@@ -74,15 +77,20 @@ import com.rahul2327.cardledger.data.BackupValidationResult
 import com.rahul2327.cardledger.domain.FinanceEngine
 import com.rahul2327.cardledger.model.CreditCard
 import com.rahul2327.cardledger.model.NavTab
+import com.rahul2327.cardledger.model.RecurringItem
 import com.rahul2327.cardledger.model.ThemeMode
 import com.rahul2327.cardledger.model.Transaction
 import com.rahul2327.cardledger.model.TransactionModalPreset
+import com.rahul2327.cardledger.notifications.BillReminderScheduler
+import com.rahul2327.cardledger.ui.components.CircleIconButton
 import com.rahul2327.cardledger.ui.modals.AppLockScreen
 import com.rahul2327.cardledger.ui.modals.BankAccountsSheet
 import com.rahul2327.cardledger.ui.modals.BudgetLimitSheet
 import com.rahul2327.cardledger.ui.modals.CardFormSheet
 import com.rahul2327.cardledger.ui.modals.DeleteCardDialog
 import com.rahul2327.cardledger.ui.modals.DeleteTransactionDialog
+import com.rahul2327.cardledger.ui.modals.RecurringFormSheet
+import com.rahul2327.cardledger.ui.modals.SettleOtherSpendDialog
 import com.rahul2327.cardledger.ui.modals.SimpleConfirmDialog
 import com.rahul2327.cardledger.ui.modals.TransactionFormSheet
 import com.rahul2327.cardledger.ui.screens.BillsScreen
@@ -91,7 +99,6 @@ import com.rahul2327.cardledger.ui.screens.CardsScreen
 import com.rahul2327.cardledger.ui.screens.DashboardScreen
 import com.rahul2327.cardledger.ui.screens.HistoryScreen
 import com.rahul2327.cardledger.ui.screens.SettingsScreen
-import com.rahul2327.cardledger.ui.components.CircleIconButton
 import com.rahul2327.cardledger.ui.theme.CardLedgerTheme
 import com.rahul2327.cardledger.ui.theme.LocalCardLedgerColors
 import com.rahul2327.cardledger.viewmodel.CardLedgerViewModel
@@ -103,14 +110,36 @@ class MainActivity : FragmentActivity() {
 
     private val isAppLocked = mutableStateOf(false)
     private val lockError = mutableStateOf<String?>(null)
+    private val pendingDeepLinkTab = mutableStateOf<NavTab?>(null)
+    private val pendingQuickAdd = mutableStateOf(false)
     private var isAuthenticating = false
     private var backgroundedAtMs = 0L
     private var lastUnlockedAtMs = 0L
+
+    private fun consumeLaunchIntent(launchIntent: Intent?) {
+        if (launchIntent == null) return
+        if (launchIntent.getBooleanExtra(BillReminderScheduler.EXTRA_OPEN_QUICK_ADD, false)) {
+            pendingQuickAdd.value = true
+            launchIntent.removeExtra(BillReminderScheduler.EXTRA_OPEN_QUICK_ADD)
+        }
+        val tabExtra = launchIntent.getStringExtra(BillReminderScheduler.EXTRA_OPEN_TAB)
+        if (tabExtra.equals("bills", ignoreCase = true)) {
+            pendingDeepLinkTab.value = NavTab.BILLS
+            launchIntent.removeExtra(BillReminderScheduler.EXTRA_OPEN_TAB)
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        consumeLaunchIntent(intent)
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen()
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        consumeLaunchIntent(intent)
 
         if (savedInstanceState == null && viewModel.isBiometricLockCached) {
             isAppLocked.value = true
@@ -120,7 +149,9 @@ class MainActivity : FragmentActivity() {
             val state by viewModel.uiState.collectAsState()
             val locked by isAppLocked
             val lockErr by lockError
-            var hideBalances by remember { mutableStateOf(false) }
+            val deepLinkTab by pendingDeepLinkTab
+            val quickAdd by pendingQuickAdd
+            var hideBalances by remember { mutableStateOf(viewModel.isHideBalancesCached) }
 
             CardLedgerTheme(
                 themeMode = state.settings.theme,
@@ -154,7 +185,15 @@ class MainActivity : FragmentActivity() {
                         viewModel = viewModel,
                         activity = this@MainActivity,
                         hideBalances = hideBalances,
-                        onToggleHideBalances = { hideBalances = !hideBalances },
+                        pendingDeepLinkTab = deepLinkTab,
+                        pendingQuickAdd = quickAdd,
+                        onClearDeepLinkTab = { pendingDeepLinkTab.value = null },
+                        onClearQuickAdd = { pendingQuickAdd.value = false },
+                        onToggleHideBalances = {
+                            val next = !hideBalances
+                            hideBalances = next
+                            viewModel.setHideBalancesPreference(next)
+                        },
                         onToggleBiometric = { requestedEnable, showMessage ->
                             handleToggleBiometricLock(requestedEnable, showMessage)
                         },
@@ -269,6 +308,10 @@ private fun CardLedgerAppContent(
     viewModel: CardLedgerViewModel,
     activity: FragmentActivity,
     hideBalances: Boolean,
+    pendingDeepLinkTab: NavTab?,
+    pendingQuickAdd: Boolean,
+    onClearDeepLinkTab: () -> Unit,
+    onClearQuickAdd: () -> Unit,
     onToggleHideBalances: () -> Unit,
     onToggleBiometric: (Boolean, (String) -> Unit) -> Unit,
     onAuthenticateVault: ((Boolean, String?) -> Unit) -> Unit,
@@ -302,10 +345,33 @@ private fun CardLedgerAppContent(
     var txPreset by remember { mutableStateOf<TransactionModalPreset?>(null) }
     var deletingTx by remember { mutableStateOf<Transaction?>(null) }
     var deletingCard by remember { mutableStateOf<CreditCard?>(null) }
+    var settlingTx by remember { mutableStateOf<Transaction?>(null) }
+    var showRecurringSheet by remember { mutableStateOf(false) }
+    var editingRecurring by remember { mutableStateOf<RecurringItem?>(null) }
+    var deletingRecurring by remember { mutableStateOf<RecurringItem?>(null) }
     var confirmLoadSample by remember { mutableStateOf(false) }
     var confirmResetAll by remember { mutableStateOf(false) }
+    var pendingCsvContent by remember { mutableStateOf<String?>(null) }
 
     val biometricAvailable = remember { BiometricHelper.isAvailable(activity) }
+
+    LaunchedEffect(pendingDeepLinkTab) {
+        if (pendingDeepLinkTab != null) {
+            showVaultScreen = false
+            activeTab = pendingDeepLinkTab
+            onClearDeepLinkTab()
+        }
+    }
+
+    LaunchedEffect(pendingQuickAdd, state.isLoading) {
+        if (pendingQuickAdd && !state.isLoading) {
+            showVaultScreen = false
+            editingTx = null
+            txPreset = null
+            showTxSheet = true
+            onClearQuickAdd()
+        }
+    }
 
     // Block screenshots, screen recording & recents thumbnail while Card Vault is open
     DisposableEffect(showVaultScreen) {
@@ -361,6 +427,36 @@ private fun CardLedgerAppContent(
             }
         } catch (e: Exception) {
             showToast("Failed to import backup: ${e.localizedMessage ?: "Invalid file"}")
+        }
+    }
+
+    // SAF Export CSV launcher
+    val csvExportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("text/csv"),
+    ) { uri ->
+        val content = pendingCsvContent
+        pendingCsvContent = null
+        if (uri == null || content == null) return@rememberLauncherForActivityResult
+        try {
+            activity.contentResolver.openOutputStream(uri)?.use { out ->
+                out.write(content.toByteArray(Charsets.UTF_8))
+                out.flush()
+            }
+            showToast("CSV exported successfully.")
+        } catch (e: Exception) {
+            showToast("Failed to export CSV: ${e.localizedMessage ?: "Unknown error"}")
+        }
+    }
+
+    // Android 13+ notification permission launcher for offline bill due reminders
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        if (granted) {
+            viewModel.updateBillNotifications(true)
+            showToast("Offline bill due reminders enabled.")
+        } else {
+            showToast("Allow notification permission in Android Settings to enable bill reminders.")
         }
     }
 
@@ -595,6 +691,8 @@ private fun CardLedgerAppContent(
                         showTxSheet = true
                     },
                     onDeleteTransaction = { deletingTx = it },
+                    onSettleOtherSpend = { settlingTx = it },
+                    onOpenRecurring = { activeTab = NavTab.BILLS },
                     onLoadSampleData = {
                         viewModel.loadSampleData()
                         showToast("Sample data loaded.")
@@ -629,11 +727,14 @@ private fun CardLedgerAppContent(
                         showTxSheet = true
                     },
                     onDeleteTransaction = { deletingTx = it },
+                    onSettleOtherSpend = { settlingTx = it },
                 )
 
                 NavTab.BILLS -> BillsScreen(
                     settings = state.settings,
                     summary = state.summary,
+                    recurringItems = state.recurringItems,
+                    todayDate = state.todayDate,
                     onAddCard = {
                         editingCard = null
                         showCardSheet = true
@@ -642,6 +743,25 @@ private fun CardLedgerAppContent(
                         editingTx = null
                         txPreset = preset
                         showTxSheet = true
+                    },
+                    onAddRecurring = {
+                        editingRecurring = null
+                        showRecurringSheet = true
+                    },
+                    onEditRecurring = { item ->
+                        editingRecurring = item
+                        showRecurringSheet = true
+                    },
+                    onDeleteRecurring = { deletingRecurring = it },
+                    onToggleRecurringActive = { id ->
+                        viewModel.toggleRecurringActive(id)
+                    },
+                    onLogRecurringNow = { id ->
+                        val logged = viewModel.logRecurringForCurrentMonth(id)
+                        if (logged != null) {
+                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                            showToast("Logged ${logged.description}.")
+                        }
                     },
                 )
 
@@ -656,6 +776,11 @@ private fun CardLedgerAppContent(
                         showTxSheet = true
                     },
                     onDeleteTransaction = { deletingTx = it },
+                    onSettleOtherSpend = { settlingTx = it },
+                    onExportFilteredCsv = { list ->
+                        pendingCsvContent = viewModel.exportTransactionsCsv(list)
+                        csvExportLauncher.launch("cardledger-filtered-${state.todayDate}.csv")
+                    },
                 )
 
                 NavTab.SETTINGS -> SettingsScreen(
@@ -671,6 +796,36 @@ private fun CardLedgerAppContent(
                     onToggleBiometricLock = { enabled ->
                         onToggleBiometric(enabled) { msg -> showToast(msg) }
                     },
+                    onToggleBillNotifications = { enabled ->
+                        if (enabled) {
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                                !BillReminderScheduler.hasNotificationPermission(activity)
+                            ) {
+                                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                            } else {
+                                viewModel.updateBillNotifications(true)
+                                showToast("Offline bill due reminders enabled.")
+                            }
+                        } else {
+                            viewModel.updateBillNotifications(false)
+                            showToast("Bill due reminders turned off.")
+                        }
+                    },
+                    onTestBillNotifications = {
+                        if (!BillReminderScheduler.hasNotificationPermission(activity)) {
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                            } else {
+                                showToast("Enable notifications for CardLedger in Android Settings.")
+                            }
+                        } else {
+                            val sent = viewModel.checkDueBillsNow()
+                            showToast(
+                                if (sent > 0) "Sent $sent due bill ${if (sent == 1) "reminder" else "reminders"}."
+                                else "No bills due within 3 days or overdue right now.",
+                            )
+                        }
+                    },
                     onOpenVault = { showVaultScreen = true },
                     onManageBankAccounts = { showBankSheet = true },
                     onEditBudgetLimit = { showBudgetSheet = true },
@@ -683,6 +838,14 @@ private fun CardLedgerAppContent(
                     },
                     onImportBackup = {
                         importLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+                    },
+                    onExportTransactionsCsv = {
+                        pendingCsvContent = viewModel.exportTransactionsCsv()
+                        csvExportLauncher.launch("cardledger-transactions-${state.todayDate}.csv")
+                    },
+                    onExportMonthlyCsv = {
+                        pendingCsvContent = viewModel.exportMonthlySummaryCsv()
+                        csvExportLauncher.launch("cardledger-monthly-${state.todayDate}.csv")
                     },
                     onRequestLoadSample = { confirmLoadSample = true },
                     onRequestResetAll = { confirmResetAll = true },
@@ -757,21 +920,86 @@ private fun CardLedgerAppContent(
     if (showBudgetSheet) {
         BudgetLimitSheet(
             currentLimit = state.settings.monthlyCardBudget,
+            currentCategoryBudgets = state.settings.categoryBudgets,
             currentMonthSpend = state.summary.currentMonthCardSpend,
             currentMonthOtherSpend = state.summary.currentMonthOtherSpend,
             currency = state.settings.currency,
             onDismiss = { showBudgetSheet = false },
-            onSave = { limit ->
+            onSave = { limit, categoryBudgets ->
                 haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                viewModel.updateMonthlyCardBudget(limit)
+                viewModel.updateBudgets(limit, categoryBudgets)
                 showBudgetSheet = false
                 showToast(
-                    if (limit != null) {
-                        "Monthly budget set to ${FinanceEngine.formatMoney(limit, state.settings.currency)}."
-                    } else {
-                        "Monthly budget limit removed."
+                    when {
+                        limit != null && categoryBudgets.isNotEmpty() ->
+                            "Saved ${FinanceEngine.formatMoney(limit, state.settings.currency)} budget & ${categoryBudgets.size} category caps."
+                        limit != null ->
+                            "Monthly budget set to ${FinanceEngine.formatMoney(limit, state.settings.currency)}."
+                        categoryBudgets.isNotEmpty() ->
+                            "Saved ${categoryBudgets.size} category caps."
+                        else ->
+                            "Budget limits cleared."
                     },
                 )
+            },
+        )
+    }
+
+    settlingTx?.let { tx ->
+        SettleOtherSpendDialog(
+            tx = tx,
+            bankAccounts = state.settings.bankAccounts,
+            currency = state.settings.currency,
+            onDismiss = { settlingTx = null },
+            onConfirm = { creditToBank, bankAccountId ->
+                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                val settled = viewModel.settleOtherSpend(tx.id, creditToBank, bankAccountId)
+                settlingTx = null
+                if (settled) {
+                    showToast(
+                        if (creditToBank && state.settings.bankAccounts.isNotEmpty()) {
+                            "Marked settled & credited to bank."
+                        } else {
+                            "Marked as reimbursed."
+                        },
+                    )
+                }
+            },
+        )
+    }
+
+    if (showRecurringSheet) {
+        RecurringFormSheet(
+            editingItem = editingRecurring,
+            cards = state.cards,
+            bankAccounts = state.settings.bankAccounts,
+            currency = state.settings.currency,
+            onDismiss = {
+                showRecurringSheet = false
+                editingRecurring = null
+            },
+            onSave = { input ->
+                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                val saved = viewModel.saveRecurringItem(input)
+                val wasEdit = editingRecurring != null
+                showRecurringSheet = false
+                editingRecurring = null
+                showToast(if (wasEdit) "${saved.name} updated." else "${saved.name} added.")
+            },
+        )
+    }
+
+    deletingRecurring?.let { item ->
+        SimpleConfirmDialog(
+            title = "Delete ${item.name}?",
+            message = "This removes the recurring rule. Any transactions already logged remain in your history.",
+            confirmLabel = "Delete",
+            isDestructive = true,
+            onDismiss = { deletingRecurring = null },
+            onConfirm = {
+                viewModel.deleteRecurringItem(item.id)
+                deletingRecurring = null
+                showToast("${item.name} removed.")
             },
         )
     }

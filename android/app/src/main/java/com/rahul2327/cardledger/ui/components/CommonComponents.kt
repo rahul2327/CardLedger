@@ -189,6 +189,7 @@ fun TransactionRowItem(
     showCycleLabel: Boolean = false,
     onEdit: (Transaction) -> Unit,
     onDelete: (Transaction) -> Unit,
+    onSettleOtherSpend: ((Transaction) -> Unit)? = null,
 ) {
     val extras = LocalCardLedgerColors.current
     val cs = MaterialTheme.colorScheme
@@ -310,14 +311,38 @@ fun TransactionRowItem(
             if (isOtherSpend) {
                 val who = tx.otherPersonName?.takeIf { it.isNotBlank() } ?: "Someone else"
                 val statusNote = if (tx.reimbursed) "Settled" else "In bill · Excl. from your total"
-                Text(
-                    text = "$who · $statusNote",
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = if (tx.reimbursed) extras.success else cs.tertiary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.padding(top = 2.dp),
+                ) {
+                    Text(
+                        text = "$who · $statusNote",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = if (tx.reimbursed) extras.success else cs.tertiary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    if (!tx.reimbursed && onSettleOtherSpend != null) {
+                        Surface(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .clickable { onSettleOtherSpend(tx) },
+                            shape = RoundedCornerShape(50),
+                            color = extras.successContainer,
+                        ) {
+                            Text(
+                                text = "Mark Paid",
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = extras.onSuccessContainer,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                            )
+                        }
+                    }
+                }
             }
         }
 

@@ -4,6 +4,8 @@
     <!-- 100% offline native Android app — zero network permissions requested -->
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
     <uses-permission android:name="android.permission.USE_FINGERPRINT" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
     <application
         android:allowBackup="true"
@@ -27,6 +29,31 @@
             </intent-filter>
 
         </activity>
+
+        <receiver
+            android:name=".notifications.BillReminderReceiver"
+            android:exported="false" />
+
+        <receiver
+            android:name=".notifications.BillReminderBootReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+
+        <receiver
+            android:name=".widget.CardLedgerWidgetProvider"
+            android:exported="true"
+            android:label="CardLedger Summary">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/cardledger_widget_info" />
+        </receiver>
 
         <provider
             android:name="androidx.core.content.FileProvider"
